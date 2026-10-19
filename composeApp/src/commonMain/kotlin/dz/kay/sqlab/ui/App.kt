@@ -27,7 +27,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.isImeVisible
+import dz.kay.sqlab.ui.common.rememberImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -87,7 +87,7 @@ fun App() {
         var screen by remember { mutableStateOf(Screen.EDITOR) }
         var settingsOpen by remember { mutableStateOf(false) }
         val snackbar = remember { SnackbarHostState() }
-        val imeVisible = WindowInsets.isImeVisible
+        val imeVisible = rememberImeVisible()
 
         // Back: close settings, then return to the editor, then leave the app
         BackHandler(enabled = settingsOpen || screen != Screen.EDITOR) {

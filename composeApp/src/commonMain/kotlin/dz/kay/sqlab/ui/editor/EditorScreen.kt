@@ -50,7 +50,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.isImeVisible
+import dz.kay.sqlab.ui.common.rememberImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -172,7 +172,7 @@ fun EditorScreen(app: AppState, files: FileActions) {
     var menu by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var suggestions by remember { mutableStateOf<Pair<IntRange, List<Suggestion>>?>(null) }
-    val imeVisible = WindowInsets.isImeVisible
+    val imeVisible = rememberImeVisible()
     val scope = rememberCoroutineScope()
 
     // switch the bottom panel to what the run produced

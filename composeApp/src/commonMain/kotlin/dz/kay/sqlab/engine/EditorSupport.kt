@@ -68,7 +68,7 @@ class Completion(private val session: Session?) {
         val p = prefix.uppercase()
         val out = LinkedHashMap<String, Suggestion>()
         fun add(label: String, kind: String, insert: String = label) {
-            if (label.uppercase().startsWith(p) && !label.equals(prefix, ignoreCase = false)) out.putIfAbsent(label.uppercase(), Suggestion(label, insert, kind))
+            if (label.uppercase().startsWith(p) && !label.equals(prefix, ignoreCase = false)) out.getOrPut(label.uppercase()) { Suggestion(label, insert, kind) }
         }
         // variables declared in the current unit
         variablesIn(toks).forEach { add(it.lowercase(), "variable") }
