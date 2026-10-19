@@ -19,6 +19,8 @@ data class Settings(
     val guideSeen: Boolean = false,
     /** Small tip cards around the app. */
     val showHints: Boolean = true,
+    /** Practice is beta and hidden from the bottom bar unless turned on. */
+    val showPractice: Boolean = false,
     /** Which run is the big button: "statement" (▶ first, the default) or "script" (⏩ first). */
     val mainRun: String = "statement",
     val dismissedHints: List<String> = emptyList(),

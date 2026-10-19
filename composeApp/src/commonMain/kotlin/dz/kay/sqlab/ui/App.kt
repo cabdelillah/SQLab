@@ -1,5 +1,7 @@
 package dz.kay.sqlab.ui
 
+import dz.kay.sqlab.ui.models.ModelsScreen
+import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Badge
 import androidx.compose.animation.AnimatedContent
@@ -73,7 +75,7 @@ import dz.kay.sqlab.ui.files.FilesScreen
 import dz.kay.sqlab.ui.practice.PracticeScreen
 import dz.kay.sqlab.ui.schema.SchemaScreen
 
-private enum class Screen(val label: String) { EDITOR("Editor"), SCHEMA("Schema"), FILES("Files"), PRACTICE("Practice") }
+private enum class Screen(val label: String) { EDITOR("Editor"), SCHEMA("Schema"), FILES("Files"), MODELS("Models"), PRACTICE("Practice") }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -92,6 +94,9 @@ fun App() {
             if (settingsOpen) settingsOpen = false else { screen = Screen.EDITOR }
         }
 
+        // turning Practice off while on it goes back to the editor
+        LaunchedEffect(app.settings.showPractice) { if (!app.settings.showPractice && screen == Screen.PRACTICE) screen = Screen.EDITOR }
+
         LaunchedEffect(app.message) {
             val m = app.message ?: return@LaunchedEffect
             snackbar.showSnackbar(m)
@@ -104,7 +109,8 @@ fun App() {
             bottomBar = {
                 if (!imeVisible && !settingsOpen) {
                     NavigationBar {
-                        Screen.entries.forEach { s ->
+                        // Practice is beta: only in the bar when turned on in Settings
+                        Screen.entries.filter { it != Screen.PRACTICE || app.settings.showPractice }.forEach { s ->
                             NavigationBarItem(
                                 selected = screen == s,
                                 onClick = { settingsOpen = false; screen = s; if (s != Screen.EDITOR) app.saveAll() },
@@ -115,6 +121,7 @@ fun App() {
                                             Screen.EDITOR -> Icons.Filled.Code
                                             Screen.SCHEMA -> Icons.Filled.TableChart
                                             Screen.FILES -> Icons.Filled.Folder
+                                            Screen.MODELS -> Icons.Filled.AccountTree
                                             Screen.PRACTICE -> Icons.Filled.School
                                         }, null)
                                     }
@@ -151,6 +158,7 @@ fun App() {
                                 Screen.EDITOR -> EditorScreen(app, files)
                                 Screen.SCHEMA -> SchemaScreen(app) { screen = Screen.EDITOR }
                                 Screen.FILES -> FilesScreen(app, files, goToSchema = { screen = Screen.SCHEMA }) { screen = Screen.EDITOR }
+                                Screen.MODELS -> ModelsScreen(app, files)
                                 Screen.PRACTICE -> PracticeScreen(app, files)
                             }
                         }

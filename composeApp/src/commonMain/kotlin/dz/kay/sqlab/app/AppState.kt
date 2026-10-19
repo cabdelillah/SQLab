@@ -109,6 +109,7 @@ class AppState(private val scope: CoroutineScope) {
     private val dbDir = "$dir/databases"
     private val scriptDir = "$dir/scripts"
     private val practiceDir = "$dir/practice"
+    private val modelsDir = "$dir/models"
     private val settingsPath = "$dir/settings.json"
     private val historyPath = "$dir/history.json"
 
@@ -160,7 +161,7 @@ class AppState(private val scope: CoroutineScope) {
     fun start() {
         scope.launch {
             withContext(db) {
-                Fs.mkdirs(dbDir); Fs.mkdirs(scriptDir); Fs.mkdirs(practiceDir)
+                Fs.mkdirs(dbDir); Fs.mkdirs(scriptDir); Fs.mkdirs(practiceDir); Fs.mkdirs(modelsDir)
             }
             settings = Fs.readText(settingsPath)?.let { runCatching { json.decodeFromString<Settings>(it) }.getOrNull() } ?: Settings()
             applySettings()
@@ -546,6 +547,25 @@ class AppState(private val scope: CoroutineScope) {
     suspend fun tableData(table: String, limit: Int = 300): RowSet = withContext(db) {
         val s = session ?: return@withContext RowSet.EMPTY
         try { s.conn.query("SELECT * FROM ${s.quoteIdent(table)} LIMIT $limit") } catch (_: Exception) { RowSet.EMPTY }
+    }
+
+    /** Tables of any database, open or not (Models tab). */
+    suspend fun schemaOf(name: String): List<Session.TableInfo> = withContext(db) {
+        if (name == currentDb) return@withContext try { session?.schema() } catch (_: Exception) { null } ?: emptyList()
+        val path = "$dbDir/$name.db"
+        if (!Fs.exists(path)) return@withContext emptyList()
+        val s = Session(BundledConnection(path))
+        try { s.schema() } catch (_: Exception) { emptyList() } finally { s.conn.close() }
+    }
+
+    /** Names the user gave MCD associations, per database (the tables don't store them). */
+    fun associationNames(dbName: String): Map<String, String> =
+        Fs.readText("$modelsDir/$dbName.json")?.let { runCatching { json.decodeFromString<Map<String, String>>(it) }.getOrNull() } ?: emptyMap()
+
+    fun renameAssociation(dbName: String, id: String, name: String) {
+        val names = associationNames(dbName).toMutableMap()
+        if (name.isBlank()) names.remove(id) else names[id] = name.trim()
+        Fs.writeText("$modelsDir/$dbName.json", json.encodeToString(names.toMap()))
     }
 
     suspend fun ddlOf(table: String): String = withContext(db) { session?.ddlOf(table) ?: "" }

@@ -1,5 +1,6 @@
 package dz.kay.sqlab.ui
 
+import androidx.compose.material.icons.filled.AccountTree
 import dz.kay.sqlab.ui.common.IconText
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
@@ -98,10 +99,11 @@ fun Onboarding(app: AppState) {
                     "Files → + Database starts a new database; Open imports .sql scripts and .db files.",
             ) { TableArt() },
             GuidePage(
-                "Practice, then share",
-                "Practice (beta, still experimental): write questions with a hidden answer and test yourself, then share the set with classmates. " +
-                    "Tips like the ones in this guide appear around the app. Turn them off, or replay this guide, in Settings.",
-            ) { BigIcon(Icons.Filled.School) },
+                "See it as MCD or MLD",
+                "Models turns any database into its Merise models: the MCD with entities, associations and cardinalities, " +
+                    "or the MLD with keys underlined and foreign keys marked #. Tips appear around the app; turn them off, " +
+                    "replay this guide, or turn on Practice (beta) in Settings.",
+            ) { BigIcon(Icons.Filled.AccountTree) },
             if (firstLaunch) GuidePage(
                 "Load the course samples?",
                 "The samples are the exercise database commandes (client, article, commande, ligne_cmd) with test data, " +

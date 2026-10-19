@@ -77,6 +77,11 @@ fun SettingsScreen(app: AppState) {
             fontSize = 12.sp, color = colors.outline,
         )
 
+        Label("Tabs")
+        Toggle("Show Practice (beta)", "Self-test questions with hidden answers. Still experimental, so it's hidden by default.", s.showPractice) { v ->
+            app.updateSettings { it.copy(showPractice = v) }
+        }
+
         Label("Help")
         Toggle("Show hints", "Small tip cards around the app. Close one with ✕ to hide it for good.", s.showHints) { v ->
             app.updateSettings { it.copy(showHints = v) }
