@@ -75,7 +75,7 @@ import dz.kay.sqlab.ui.files.FilesScreen
 import dz.kay.sqlab.ui.practice.PracticeScreen
 import dz.kay.sqlab.ui.schema.SchemaScreen
 
-private enum class Screen(val label: String) { EDITOR("Editor"), SCHEMA("Schema"), FILES("Files"), MODELS("Models"), PRACTICE("Practice") }
+private enum class Screen(val label: String) { EDITOR("Editor"), SCHEMA("Schema"), MODELS("Models"), FILES("Files"), PRACTICE("Practice") }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
