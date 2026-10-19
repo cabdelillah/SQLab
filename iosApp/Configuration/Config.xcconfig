@@ -1,0 +1,4 @@
+// Set your Apple team ID here (Xcode → Settings → Accounts), or pick the team in Signing & Capabilities.
+TEAM_ID=
+BUNDLE_ID=dz.kay.sqlab
+APP_NAME=SQLab

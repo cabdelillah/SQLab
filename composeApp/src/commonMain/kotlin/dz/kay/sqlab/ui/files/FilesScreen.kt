@@ -1,0 +1,227 @@
+package dz.kay.sqlab.ui.files
+
+import dz.kay.sqlab.ui.common.HintCard
+import dz.kay.sqlab.ui.common.HintIds
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.FileOpen
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.RadioButton
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.background
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dz.kay.sqlab.app.AppState
+import dz.kay.sqlab.platform.FileActions
+import kotlinx.coroutines.launch
+
+private sealed class Dialog {
+    data object NewDb : Dialog()
+    data class RenameDb(val name: String) : Dialog()
+    data class DeleteDb(val name: String) : Dialog()
+    data class RenameScript(val name: String) : Dialog()
+    data class DeleteScript(val name: String) : Dialog()
+}
+
+@Composable
+fun FilesScreen(app: AppState, files: FileActions, goToSchema: () -> Unit = {}, goToEditor: () -> Unit) {
+    var dialog by remember { mutableStateOf<Dialog?>(null) }
+    val scope = rememberCoroutineScope()
+    val colors = MaterialTheme.colorScheme
+
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        item {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 8.dp)) {
+                FilledTonalButton(onClick = { dialog = Dialog.NewDb }) { Icon(Icons.Filled.Add, null); Spacer(Modifier.width(6.dp)); Text("Database") }
+                FilledTonalButton(onClick = { app.newScript(); goToEditor() }) { Icon(Icons.Filled.Add, null); Spacer(Modifier.width(6.dp)); Text("Script") }
+                OutlinedButton(onClick = { files.pick { f -> if (f != null) app.importFile(f.name, f.bytes) } }) {
+                    Icon(Icons.Filled.FileOpen, null); Spacer(Modifier.width(6.dp)); Text("Open")
+                }
+            }
+            HintCard(app, HintIds.FILES_OPEN, "Open accepts .sql scripts, .db databases and .json exercise sets. Use ⋮ on a file to share it.")
+        }
+        item { Header("Databases") }
+        items(app.databases, key = { "db:$it" }) { name ->
+            val current = name == app.currentDb
+            var menu by remember { mutableStateOf(false) }
+            ListItem(
+                headlineContent = { Text(name, fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal) },
+                supportingContent = { if (current) Text("Open now", color = colors.primary, fontSize = 12.sp) },
+                leadingContent = { Icon(if (current) Icons.Filled.CheckCircle else Icons.Filled.Storage, null, tint = if (current) colors.primary else colors.onSurfaceVariant) },
+                trailingContent = {
+                    Box {
+                        IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "Actions for $name") }
+                        DropdownMenu(menu, { menu = false }) {
+                            DropdownMenuItem(text = { Text("Open") }, onClick = { menu = false; app.openDatabase(name) })
+                            DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; dialog = Dialog.RenameDb(name) })
+                            DropdownMenuItem(text = { Text("Duplicate") }, onClick = { menu = false; app.duplicateDatabase(name) })
+                            DropdownMenuItem(text = { Text("Share .db file") }, onClick = {
+                                menu = false
+                                scope.launch { app.databaseBytes(name)?.let { files.share("$name.db", it, "application/x-sqlite3") } }
+                            })
+                            DropdownMenuItem(text = { Text("Delete", color = colors.error) }, onClick = { menu = false; dialog = Dialog.DeleteDb(name) })
+                        }
+                    }
+                },
+                colors = ListItemDefaults.colors(containerColor = colors.surface),
+                modifier = Modifier.clickable { app.openDatabase(name) },
+            )
+        }
+        item { Header("Scripts") }
+        items(app.scripts, key = { "s:$it" }) { name ->
+            var menu by remember { mutableStateOf(false) }
+            val open = app.tabs.any { it.fileName == name }
+            ListItem(
+                headlineContent = { Text(name.removeSuffix(".sql")) },
+                supportingContent = { if (open) Text("Open in a tab", fontSize = 12.sp, color = colors.primary) },
+                leadingContent = { Icon(Icons.AutoMirrored.Filled.InsertDriveFile, null) },
+                trailingContent = {
+                    Box {
+                        IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "Actions for $name") }
+                        DropdownMenu(menu, { menu = false }) {
+                            DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; dialog = Dialog.RenameScript(name) })
+                            DropdownMenuItem(text = { Text("Share") }, onClick = {
+                                menu = false
+                                files.share(name, app.scriptText(name).encodeToByteArray(), "application/sql")
+                            })
+                            DropdownMenuItem(text = { Text("Delete", color = colors.error) }, onClick = { menu = false; dialog = Dialog.DeleteScript(name) })
+                        }
+                    }
+                },
+                colors = ListItemDefaults.colors(containerColor = colors.surface),
+                modifier = Modifier.clickable { app.openScript(name); goToEditor() },
+            )
+        }
+        item {
+            Spacer(Modifier.height(16.dp))
+            if (app.courseSamplesMissing) {
+                TextButton(onClick = { app.addCourseSamples() }) { Text("Add the course samples (commandes and the revision scripts)") }
+            } else {
+                TextButton(onClick = { app.resetSampleDatabase() }) { Text("Restore the sample database \"commandes\"") }
+            }
+        }
+    }
+
+    when (val d = dialog) {
+        is Dialog.NewDb -> {
+            var name by remember { mutableStateOf("") }
+            var sample by remember { mutableStateOf(false) }
+            val taken = app.databases.any { it.equals(name.trim(), ignoreCase = true) }
+            AlertDialog(
+                onDismissRequest = { dialog = null },
+                title = { Text("New database") },
+                text = {
+                    Column {
+                        OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true, isError = taken,
+                            supportingText = { if (taken) Text("That name is already used.") })
+                        Text("START WITH", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp,
+                            color = MaterialTheme.colorScheme.outline, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
+                        StartChoice(!sample, "Empty", "Design your own tables next, with a form.") { sample = false }
+                        StartChoice(sample, "Sample tables", "client, article, commande, ligne_cmd with test data.") { sample = true }
+                    }
+                },
+                confirmButton = {
+                    TextButton(enabled = name.isNotBlank() && !taken, onClick = {
+                        dialog = null
+                        app.createDatabase(name, sample)
+                        if (!sample) { app.designerRequested = true; goToSchema() }
+                    }) { Text("Create") }
+                },
+                dismissButton = { TextButton(onClick = { dialog = null }) { Text("Cancel") } },
+            )
+        }
+        is Dialog.RenameDb -> RenameDialog("Rename database", d.name, { dialog = null }) { app.renameDatabase(d.name, it) }
+        is Dialog.RenameScript -> RenameDialog("Rename script", d.name.removeSuffix(".sql"), { dialog = null }) { app.renameScript(d.name, it) }
+        is Dialog.DeleteDb -> ConfirmDialog("Delete \"${d.name}\"?", "All its tables and data will be lost. This can't be undone.", { dialog = null }) { app.deleteDatabase(d.name) }
+        is Dialog.DeleteScript -> ConfirmDialog("Delete \"${d.name.removeSuffix(".sql")}\"?", "The script file will be removed.", { dialog = null }) { app.deleteScript(d.name) }
+        null -> {}
+    }
+}
+
+@Composable
+private fun Header(text: String) {
+    Text(text.uppercase(), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp,
+        color = MaterialTheme.colorScheme.outline, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp, start = 4.dp))
+}
+
+@Composable
+fun RenameDialog(title: String, current: String, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
+    var name by remember { mutableStateOf(current) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { OutlinedTextField(name, { name = it }, singleLine = true) },
+        confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { onDismiss(); onConfirm(name) }) { Text("Rename") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+fun ConfirmDialog(title: String, body: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { Text(body) },
+        confirmButton = { TextButton(onClick = { onDismiss(); onConfirm() }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun StartChoice(selected: Boolean, title: String, subtitle: String, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(10.dp))
+            .background(if (selected) colors.secondaryContainer else colors.surfaceContainerHigh)
+            .clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected, onClick)
+        Column {
+            Text(title, fontWeight = FontWeight.SemiBold)
+            Text(subtitle, fontSize = 12.sp, color = colors.onSurfaceVariant)
+        }
+    }
+}

@@ -1,0 +1,204 @@
+package dz.kay.sqlab.ui
+
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Badge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.TableChart
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dz.kay.sqlab.app.AppState
+import dz.kay.sqlab.platform.BackHandler
+import dz.kay.sqlab.platform.rememberFileActions
+import dz.kay.sqlab.ui.editor.EditorScreen
+import dz.kay.sqlab.ui.files.FilesScreen
+import dz.kay.sqlab.ui.practice.PracticeScreen
+import dz.kay.sqlab.ui.schema.SchemaScreen
+
+private enum class Screen(val label: String) { EDITOR("Editor"), SCHEMA("Schema"), FILES("Files"), PRACTICE("Practice") }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun App() {
+    val scope = rememberCoroutineScope()
+    val app = remember { AppState(scope).also { it.start() } }
+    SqlabTheme(app.settings.theme) {
+        val files = rememberFileActions()
+        var screen by remember { mutableStateOf(Screen.EDITOR) }
+        var settingsOpen by remember { mutableStateOf(false) }
+        val snackbar = remember { SnackbarHostState() }
+        val imeVisible = WindowInsets.isImeVisible
+
+        // Back: close settings, then return to the editor, then leave the app
+        BackHandler(enabled = settingsOpen || screen != Screen.EDITOR) {
+            if (settingsOpen) settingsOpen = false else { screen = Screen.EDITOR }
+        }
+
+        LaunchedEffect(app.message) {
+            val m = app.message ?: return@LaunchedEffect
+            snackbar.showSnackbar(m)
+            app.message = null
+        }
+
+        Box(Modifier.fillMaxSize()) {
+        Scaffold(
+            snackbarHost = { SnackbarHost(snackbar) },
+            bottomBar = {
+                if (!imeVisible && !settingsOpen) {
+                    NavigationBar {
+                        Screen.entries.forEach { s ->
+                            NavigationBarItem(
+                                selected = screen == s,
+                                onClick = { settingsOpen = false; screen = s; if (s != Screen.EDITOR) app.saveAll() },
+                                icon = {
+                                    // Practice is experimental for now: a small Beta badge says so
+                                    BadgedBox(badge = { if (s == Screen.PRACTICE) Badge(containerColor = MaterialTheme.colorScheme.tertiary) { Text("Beta", fontSize = 9.sp, maxLines = 1, softWrap = false) } }) {
+                                        Icon(when (s) {
+                                            Screen.EDITOR -> Icons.Filled.Code
+                                            Screen.SCHEMA -> Icons.Filled.TableChart
+                                            Screen.FILES -> Icons.Filled.Folder
+                                            Screen.PRACTICE -> Icons.Filled.School
+                                        }, null)
+                                    }
+                                },
+                                label = { Text(s.label) },
+                            )
+                        }
+                    }
+                }
+            },
+        ) { padding ->
+            Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
+                TopBar(app, settingsOpen, onSettings = { settingsOpen = !settingsOpen })
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    if (!app.ready) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                    } else {
+                        // settings is a page on top; tabs slide toward the one you picked
+                        // replaying the guide from Settings returns to Settings afterwards
+                        val target: Screen? = if (settingsOpen) null else screen
+                        AnimatedContent(
+                            targetState = target,
+                            transitionSpec = {
+                                val from = initialState?.ordinal ?: Screen.entries.size
+                                val to = targetState?.ordinal ?: Screen.entries.size
+                                val dir = if (to > from) 1 else -1
+                                (slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { dir * it / 6 } + fadeIn(tween(220, 40)))
+                                    .togetherWith(slideOutHorizontally(tween(220, easing = FastOutSlowInEasing)) { -dir * it / 8 } + fadeOut(tween(140)))
+                            },
+                            label = "screen",
+                        ) { s ->
+                            when (s) {
+                                null -> SettingsScreen(app)
+                                Screen.EDITOR -> EditorScreen(app, files)
+                                Screen.SCHEMA -> SchemaScreen(app) { screen = Screen.EDITOR }
+                                Screen.FILES -> FilesScreen(app, files, goToSchema = { screen = Screen.SCHEMA }) { screen = Screen.EDITOR }
+                                Screen.PRACTICE -> PracticeScreen(app, files)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // the guide sits over everything, bottom bar included
+        AnimatedVisibility(app.ready && app.guideOpen, enter = fadeIn(tween(250)), exit = fadeOut(tween(250))) {
+            Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) { Onboarding(app) }
+        }
+        }
+    }
+}
+
+/** Slim top bar: app name, the open database (tap to switch), settings. */
+@Composable
+private fun TopBar(app: AppState, settingsOpen: Boolean, onSettings: () -> Unit) {
+    var dbMenu by remember { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    Surface(color = colors.surface) {
+        Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (settingsOpen) {
+                IconButton(onClick = onSettings) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+            } else {
+                Text("SQLab", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = colors.primary, modifier = Modifier.padding(start = 8.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            Box {
+                Row(
+                    Modifier.clip(RoundedCornerShape(16.dp)).clickable { dbMenu = true }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Filled.Storage, null, Modifier.size(16.dp), tint = colors.secondary)
+                    Spacer(Modifier.width(6.dp))
+                    Text(app.currentDb ?: "…", fontSize = 14.sp, maxLines = 1)
+                    Icon(Icons.Filled.ArrowDropDown, "Switch database")
+                }
+                DropdownMenu(dbMenu, { dbMenu = false }) {
+                    app.databases.forEach { d ->
+                        DropdownMenuItem(text = { Text(d, fontWeight = if (d == app.currentDb) FontWeight.SemiBold else FontWeight.Normal) },
+                            onClick = { dbMenu = false; app.openDatabase(d) })
+                    }
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            if (!settingsOpen) IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, "Settings") }
+        }
+    }
+}
