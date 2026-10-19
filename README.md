@@ -75,3 +75,12 @@ procedures, functions, cursors, exceptions and triggers.
   aren't supported yet. Check important code on a real Oracle database before an exam.
 - Auto-commit: every change is saved immediately, so `ROLLBACK` doesn't undo anything.
 - The interface is in English; the sample scripts are in French.
+
+## Desktop (Linux, Windows, macOS)
+
+Run it from the project folder with `./gradlew :composeApp:run` (JDK 17). Wide windows get an IDE-style
+layout: activity bar, explorer tree, editor and results, status bar.
+
+Installers: on GitHub, open **Actions → Desktop installers → Run workflow**. It builds a macOS `.dmg`,
+a Windows `.msi` and a Linux `.deb`; download them from the run's **Artifacts**. Each one is built on
+its own operating system, so they can't all be made on one computer.

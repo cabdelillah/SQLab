@@ -1,0 +1,37 @@
+# Builds the desktop installers on each OS (jpackage can't cross-build):
+# macOS .dmg, Windows .msi, Linux .deb. Download them from the run's Artifacts.
+name: Desktop installers
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            task: packageDmg
+          - os: windows-latest
+            task: packageMsi
+          - os: ubuntu-latest
+            task: packageDeb
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build installer
+        shell: bash
+        run: ./gradlew :composeApp:${{ matrix.task }} --no-configuration-cache
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SQLab-${{ runner.os }}
+          path: composeApp/build/compose/binaries/main/*/*
+          if-no-files-found: error

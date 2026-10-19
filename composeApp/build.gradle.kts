@@ -1,3 +1,4 @@
+import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -18,6 +19,9 @@ kotlin {
         }
     }
 
+    // Linux, Windows and macOS: one JVM build with Compose for Desktop
+    jvm("desktop")
+
     listOf(
         iosArm64(),
         iosSimulatorArm64(),
@@ -33,6 +37,12 @@ kotlin {
             implementation(libs.androidx.activity.compose)
             implementation(libs.androidx.core)
             implementation(libs.kotlinx.coroutines.android)
+        }
+        val desktopMain by getting {
+            dependencies {
+                implementation(compose.desktop.currentOs)
+                implementation(libs.kotlinx.coroutines.swing)
+            }
         }
         commonMain.dependencies {
             implementation(compose.runtime)
@@ -73,5 +83,22 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
+    }
+}
+
+compose.desktop {
+    application {
+        mainClass = "dz.kay.sqlab.MainKt"
+        nativeDistributions {
+            // each installer is built on its own OS (jpackage can't cross-build)
+            targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
+            packageName = "SQLab"
+            packageVersion = "1.0.0"
+            description = "Offline Oracle SQL and PL/SQL workbench"
+            vendor = "Abdelillah"
+            macOS { bundleID = "dz.kay.sqlab" }
+            windows { menuGroup = "SQLab"; perUserInstall = true; upgradeUuid = "6f2a8c1e-4b7d-4e2a-9c3f-5a1d8e0b7c24" }
+            linux { packageName = "sqlab"; menuGroup = "Development" }
+        }
     }
 }

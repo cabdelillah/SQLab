@@ -1,6 +1,8 @@
 package dz.kay.sqlab.ui
 
 import dz.kay.sqlab.ui.models.ModelsScreen
+import dz.kay.sqlab.ui.ide.IdeShell
+import dz.kay.sqlab.ui.ide.IdeView
 import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Badge
@@ -17,6 +19,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
@@ -104,6 +107,44 @@ fun App() {
         }
 
         Box(Modifier.fillMaxSize()) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+        // wide windows (desktop, tablets): IDE layout; phones keep the bottom bar
+        if (maxWidth >= 900.dp) {
+            val view = when {
+                settingsOpen -> IdeView.SETTINGS
+                else -> when (screen) {
+                    Screen.EDITOR -> IdeView.EDITOR; Screen.SCHEMA -> IdeView.SCHEMA; Screen.MODELS -> IdeView.MODELS
+                    Screen.FILES -> IdeView.FILES; Screen.PRACTICE -> IdeView.PRACTICE
+                }
+            }
+            Scaffold(snackbarHost = { SnackbarHost(snackbar) }) { padding ->
+                Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
+                    IdeShell(app, view, onView = { v ->
+                        if (v == IdeView.SETTINGS) settingsOpen = true
+                        else {
+                            settingsOpen = false
+                            screen = when (v) {
+                                IdeView.SCHEMA -> Screen.SCHEMA; IdeView.MODELS -> Screen.MODELS; IdeView.FILES -> Screen.FILES
+                                IdeView.PRACTICE -> Screen.PRACTICE; else -> Screen.EDITOR
+                            }
+                            if (screen != Screen.EDITOR) app.saveAll()
+                        }
+                    }) { v ->
+                        if (!app.ready) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                        else AnimatedContent(v, transitionSpec = { fadeIn(tween(160)).togetherWith(fadeOut(tween(100))) }, label = "ide") { s ->
+                            when (s) {
+                                IdeView.SETTINGS -> SettingsScreen(app)
+                                IdeView.EDITOR -> EditorScreen(app, files)
+                                IdeView.SCHEMA -> SchemaScreen(app) { screen = Screen.EDITOR }
+                                IdeView.FILES -> FilesScreen(app, files, goToSchema = { screen = Screen.SCHEMA }) { screen = Screen.EDITOR }
+                                IdeView.MODELS -> ModelsScreen(app, files)
+                                IdeView.PRACTICE -> PracticeScreen(app, files)
+                            }
+                        }
+                    }
+                }
+            }
+        } else
         Scaffold(
             snackbarHost = { SnackbarHost(snackbar) },
             bottomBar = {
@@ -165,6 +206,7 @@ fun App() {
                     }
                 }
             }
+        }
         }
         // the guide sits over everything, bottom bar included
         AnimatedVisibility(app.ready && app.guideOpen, enter = fadeIn(tween(250)), exit = fadeOut(tween(250))) {
