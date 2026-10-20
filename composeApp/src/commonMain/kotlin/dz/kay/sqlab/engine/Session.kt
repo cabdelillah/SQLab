@@ -653,7 +653,7 @@ class Session(val conn: SqlConnection) : SqlContext {
         val kept = info.elements.filter { !(it.size >= 2 && it[0].isWord("CONSTRAINT") && it[1].text.lowercase().startsWith("sqlab_")) }
         // show Oracle again where the stored SQLite differs: DEFAULT SYSDATE was saved as datetime('now','localtime')
         val sysdate = Regex("""\(?\s*datetime\s*\(\s*'now'\s*,\s*'localtime'\s*\)\s*\)?""", RegexOption.IGNORE_CASE)
-        return "CREATE TABLE ${info.name.uppercase()} (\n  " + kept.joinToString(",\n  ") { Ddl.join(it).replace("\"", "").replace(sysdate, "SYSDATE") } + "\n);"
+        return "CREATE TABLE ${info.name.uppercase()} (\n  " + kept.joinToString(",\n  ") { Ddl.join(it).replace("\"", "").replace(sysdate, "SYSDATE").replace(Regex("\\b(NUMBER|VARCHAR2|VARCHAR|CHAR|NCHAR|NVARCHAR2|DECIMAL|NUMERIC|FLOAT|TIMESTAMP)\\s+\\(", RegexOption.IGNORE_CASE)) { m -> m.groupValues[1] + "(" } } + "\n);"
     }
 }
 

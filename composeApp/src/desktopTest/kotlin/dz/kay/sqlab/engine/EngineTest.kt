@@ -302,6 +302,12 @@ class EngineTest {
 
     // ------------------------------------------------------------------ export
 
+    @Test fun ddlIsWrittenTheOracleWay() {
+        val ddl = s.ddlOf("commande")
+        assertTrue("NUMBER(5)" in ddl && "DEFAULT SYSDATE" in ddl, ddl)
+        assertTrue("datetime" !in ddl && "NUMBER (" !in ddl, ddl)
+    }
+
     @Test fun exportedScriptRebuildsTheSameDatabase() {
         s.run("CREATE VIEW v_oran AS SELECT nom FROM client WHERE ville = 'Oran'")
         s.run("UPDATE commande SET date_cmd = TO_DATE('2026-10-05 14:30', 'YYYY-MM-DD HH24:MI') WHERE num_cmd = 1")
