@@ -79,6 +79,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
@@ -169,6 +170,8 @@ fun EditorScreen(app: AppState, files: FileActions) {
     var findText by remember { mutableStateOf("") }
     var replaceText by remember { mutableStateOf("") }
     var showSnippets by remember { mutableStateOf(false) }
+    // cursor offset of the statement to explain, or null when closed
+    var explainAt by remember { mutableStateOf<Int?>(null) }
     var menu by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var suggestions by remember { mutableStateOf<Pair<IntRange, List<Suggestion>>?>(null) }
@@ -290,6 +293,9 @@ fun EditorScreen(app: AppState, files: FileActions) {
             Box {
                 IconButton(onClick = { menu = true }, Modifier.size(40.dp)) { Icon(Icons.Filled.MoreVert, "More") }
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text("Explain query") }, leadingIcon = { Icon(Icons.Filled.Insights, null) }, onClick = {
+                        menu = false; explainAt = tab.value.selection.start
+                    })
                     DropdownMenuItem(text = { Text("Snippets") }, leadingIcon = { Icon(Icons.Filled.Code, null) }, onClick = {
                         menu = false; showSnippets = true
                     })
@@ -426,6 +432,13 @@ fun EditorScreen(app: AppState, files: FileActions) {
                         app, tab, files, panel, { panel = it },
                         maximized = panelFraction >= MAX_PANEL,
                         entryDelay = entryDelay,
+                        onExplainLine = { line ->
+                            // start of that line in the script
+                            val text = tab.value.text
+                            var off = 0; var l = 1
+                            while (l < line && off < text.length) { if (text[off] == '\n') l++; off++ }
+                            explainAt = off
+                        },
                         onToggleMax = { panelFraction = if (panelFraction >= MAX_PANEL) DEFAULT_PANEL else MAX_PANEL },
                         dragModifier = Modifier.pointerInput(total) {
                             detectVerticalDragGestures(
@@ -442,6 +455,8 @@ fun EditorScreen(app: AppState, files: FileActions) {
             }
         }
     }
+
+    explainAt?.let { at -> tab?.let { t -> ExplainSheet(app, t.value.text, at) { explainAt = null } } }
 
     if (showSnippets) {
         ModalBottomSheet(onDismissRequest = { showSnippets = false }) {
@@ -538,6 +553,7 @@ private fun BottomPanel(
     onPanel: (Panel) -> Unit,
     maximized: Boolean,
     entryDelay: Int,
+    onExplainLine: (Int) -> Unit,
     onToggleMax: () -> Unit,
     dragModifier: Modifier,
     modifier: Modifier,
@@ -614,6 +630,9 @@ private fun BottomPanel(
                             val which = if (grids.size > 1) "  ·  result ${tab.selectedGrid.coerceIn(0, grids.size - 1) + 1} of ${grids.size}" else ""
                             Text("$which  ·  ${if (g.millis < 1) "<1" else g.millis} ms  ·  line ${g.line}", fontSize = 12.sp, color = colors.outline,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { onExplainLine(g.line) }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)) {
+                                Icon(Icons.Filled.Insights, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Explain", fontSize = 13.sp)
+                            }
                             IconButton(onClick = { files.copyText(toCsv(g.columns, g.rows)); app.message = "Copied as CSV." }, Modifier.size(36.dp)) {
                                 Icon(Icons.Filled.ContentCopy, "Copy as CSV", Modifier.size(18.dp), tint = colors.onSurfaceVariant)
                             }

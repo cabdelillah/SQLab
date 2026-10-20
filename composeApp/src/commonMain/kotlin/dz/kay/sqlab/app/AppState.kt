@@ -697,6 +697,16 @@ class AppState(private val scope: CoroutineScope) {
         return r
     }
 
+    // ================================================================ explain
+
+    /** The statement under the cursor, explained step by step; or why it can't be. */
+    suspend fun explain(text: String, cursor: Int): Pair<String, Result<List<dz.kay.sqlab.engine.QueryExplainer.Step>>> =
+        withContext(db) {
+            val unit = ScriptSplitter.unitAt(text, cursor)?.text ?: ""
+            val s = session ?: return@withContext unit to Result.failure(IllegalStateException("No database is open."))
+            unit to runCatching { dz.kay.sqlab.engine.QueryExplainer(s).explain(unit) }
+        }
+
     // ================================================================ transactions
 
     /** INSERT/UPDATE/DELETE not yet committed (Oracle keeps them until COMMIT). */
