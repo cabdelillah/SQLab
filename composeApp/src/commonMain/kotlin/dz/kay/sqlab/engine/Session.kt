@@ -56,6 +56,8 @@ class Session(val conn: SqlConnection) : SqlContext {
         tryExec("PRAGMA legacy_alter_table = OFF")
         conn.execute("CREATE TABLE IF NOT EXISTS sqlab_sequences (name TEXT PRIMARY KEY COLLATE NOCASE, next_value INTEGER, increment INTEGER, curr INTEGER)")
         conn.execute("CREATE TABLE IF NOT EXISTS sqlab_objects (name TEXT PRIMARY KEY COLLATE NOCASE, type TEXT, table_name TEXT, source TEXT, status TEXT, errors TEXT)")
+        // views as the user wrote them (SQLite only keeps the translated version)
+        conn.execute("CREATE TABLE IF NOT EXISTS sqlab_view_src (name TEXT PRIMARY KEY COLLATE NOCASE, source TEXT)")
         conn.execute("CREATE TABLE IF NOT EXISTS dual (dummy VARCHAR2(1))")
         if (conn.query("SELECT COUNT(*) FROM dual").single().toLongOrZero() == 0L) conn.execute("INSERT INTO dual VALUES ('X')")
         // CURRVAL is per session in Oracle
@@ -425,6 +427,7 @@ class Session(val conn: SqlConnection) : SqlContext {
                 if (orReplace) conn.execute("DROP VIEW IF EXISTS ${quoteIdent(name)}")
                 val asIdx = sig.indexOfFirst { it.isWord("AS") }
                 conn.execute("CREATE VIEW ${quoteIdent(name)} AS " + translator.translate(sig.subList(asIdx + 1, sig.size)))
+                conn.execute("INSERT OR REPLACE INTO sqlab_view_src (name, source) VALUES (?, ?)", listOf(name.trim('"'), Ddl.join(sig)))
                 invalidateSchema()
                 SqlOutcome(message = "View ${name.uppercase()} created.")
             }
@@ -571,7 +574,7 @@ class Session(val conn: SqlConnection) : SqlContext {
                 invalidateSchema()
                 return SqlOutcome(message = "Table ${name.uppercase()} dropped.")
             }
-            "VIEW" -> { conn.execute("DROP VIEW ${if (ifExists) "IF EXISTS " else ""}${quoteIdent(name)}"); invalidateSchema(); return SqlOutcome(message = "View ${name.uppercase()} dropped.") }
+            "VIEW" -> { conn.execute("DROP VIEW ${if (ifExists) "IF EXISTS " else ""}${quoteIdent(name)}"); conn.execute("DELETE FROM sqlab_view_src WHERE name = ?", listOf(name.trim('"'))); invalidateSchema(); return SqlOutcome(message = "View ${name.uppercase()} dropped.") }
             "INDEX" -> { conn.execute("DROP INDEX ${if (ifExists) "IF EXISTS " else ""}${quoteIdent(name)}"); return SqlOutcome(message = "Index ${name.uppercase()} dropped.") }
             "SEQUENCE" -> {
                 val n = conn.execute("DELETE FROM sqlab_sequences WHERE name = ?", listOf(name))
@@ -648,7 +651,9 @@ class Session(val conn: SqlConnection) : SqlContext {
         val sig = Lexer.significant(sql)
         val info = Ddl.parseCreateTable(sig) ?: return sql
         val kept = info.elements.filter { !(it.size >= 2 && it[0].isWord("CONSTRAINT") && it[1].text.lowercase().startsWith("sqlab_")) }
-        return "CREATE TABLE ${info.name.uppercase()} (\n  " + kept.joinToString(",\n  ") { Ddl.join(it).replace("\"", "") } + "\n);"
+        // show Oracle again where the stored SQLite differs: DEFAULT SYSDATE was saved as datetime('now','localtime')
+        val sysdate = Regex("""\(?\s*datetime\s*\(\s*'now'\s*,\s*'localtime'\s*\)\s*\)?""", RegexOption.IGNORE_CASE)
+        return "CREATE TABLE ${info.name.uppercase()} (\n  " + kept.joinToString(",\n  ") { Ddl.join(it).replace("\"", "").replace(sysdate, "SYSDATE") } + "\n);"
     }
 }
 

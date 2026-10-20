@@ -3,6 +3,15 @@ package dz.kay.sqlab.ui
 /** French texts, keyed by the English text used in the code. */
 internal object French {
     val texts: Map<String, String> = mapOf(
+        "From a file" to "Depuis un fichier",
+        "A .db database, or a .sql script that creates the tables." to "Une base .db, ou un script .sql qui crée les tables.",
+        "Choose a .db or .sql file" to "Choisir un fichier .db ou .sql",
+        "The script runs in the new database." to "Le script s'exécute dans la nouvelle base.",
+        "The database file is copied as it is." to "Le fichier de base est copié tel quel.",
+        "View as SQL" to "Voir en SQL",
+        "Database {0} created from {1}." to "Base {0} créée depuis {1}.",
+        "Database {0} created: the {1} statements of {2} ran." to "Base {0} créée : les {1} instructions de {2} se sont exécutées.",
+        "Database {0} created: {1} of {2} statements failed. Open {3} and run it to see the errors." to "Base {0} créée : {1} instructions sur {2} ont échoué. Ouvrez {3} et exécutez-le pour voir les erreurs.",
         "Find and replace" to "Rechercher et remplacer",
         "Undo" to "Annuler la saisie",
         "Redo" to "Rétablir",

@@ -292,6 +292,53 @@ class AppState(private val scope: CoroutineScope) {
         }
     }
 
+    /**
+     * New database from a file: a .db is copied in as it is, a .sql script is run into an empty
+     * database. The message says how many statements of the script failed.
+     */
+    fun createDatabaseFromFile(name: String, fileName: String, bytes: ByteArray) {
+        val clean = safeName(name)
+        if (clean.isEmpty() || clean in databases) { message = tr("A database called \"{0}\" already exists.", clean); return }
+        val lower = fileName.lowercase()
+        scope.launch {
+            if (lower.endsWith(".db") || lower.endsWith(".sqlite") || lower.endsWith(".sqlite3")) {
+                withContext(db) { Fs.writeBytes("$dbDir/$clean.db", bytes) }
+                refreshLists()
+                openDatabase(clean)
+                message = tr("Database {0} created from {1}.", clean, fileName)
+            } else {
+                val text = bytes.decodeToString().removePrefix("﻿")
+                val (total, failed) = withContext(db) {
+                    val s = Session(BundledConnection("$dbDir/$clean.db"))
+                    s.strict = settings.strictOracle
+                    val units = ScriptSplitter.split(text)
+                    val r = s.runUnits(units)
+                    s.commit()
+                    s.conn.close()
+                    units.size to r.errorLines.size
+                }
+                refreshLists()
+                openDatabase(clean)
+                message = if (failed == 0) tr("Database {0} created: the {1} statements of {2} ran.", clean, total, fileName)
+                else tr("Database {0} created: {1} of {2} statements failed. Open {3} and run it to see the errors.", clean, failed, total, fileName)
+            }
+        }
+    }
+
+    /** The database as an Oracle script (tables, data, views, PL/SQL), opened as a new script. */
+    fun openDatabaseScript(name: String) {
+        scope.launch {
+            val text = withContext(db) {
+                if (name == currentDb) session?.let { s -> dz.kay.sqlab.engine.ScriptExport.export(s, name) } ?: ""
+                else {
+                    val s = Session(BundledConnection("$dbDir/$name.db"))
+                    try { dz.kay.sqlab.engine.ScriptExport.export(s, name) } finally { s.conn.close() }
+                }
+            }
+            importFile("$name.sql", text.encodeToByteArray())
+        }
+    }
+
     fun deleteDatabase(name: String) {
         scope.launch {
             withContext(db) {

@@ -1,5 +1,7 @@
 package dz.kay.sqlab.ui.files
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.text.style.TextOverflow
 import dz.kay.sqlab.ui.common.HintCard
 import dz.kay.sqlab.ui.tr
 import dz.kay.sqlab.ui.common.HintIds
@@ -97,6 +99,7 @@ fun FilesScreen(app: AppState, files: FileActions, goToSchema: () -> Unit = {}, 
                         DropdownMenu(menu, { menu = false }) {
                             DropdownMenuItem(text = { Text(tr("Open")) }, onClick = { menu = false; app.openDatabase(name) })
                             DropdownMenuItem(text = { Text(tr("Rename")) }, onClick = { menu = false; dialog = Dialog.RenameDb(name) })
+                            DropdownMenuItem(text = { Text(tr("View as SQL")) }, onClick = { menu = false; app.openDatabaseScript(name); goToEditor() })
                             DropdownMenuItem(text = { Text(tr("Duplicate")) }, onClick = { menu = false; app.duplicateDatabase(name) })
                             DropdownMenuItem(text = { Text(tr("Share .db file")) }, onClick = {
                                 menu = false
@@ -148,7 +151,9 @@ fun FilesScreen(app: AppState, files: FileActions, goToSchema: () -> Unit = {}, 
     when (val d = dialog) {
         is Dialog.NewDb -> {
             var name by remember { mutableStateOf("") }
-            var sample by remember { mutableStateOf(false) }
+            // "empty", "sample" or "file"
+            var start by remember { mutableStateOf("empty") }
+            var picked by remember { mutableStateOf<dz.kay.sqlab.platform.PickedFile?>(null) }
             val taken = app.databases.any { it.equals(name.trim(), ignoreCase = true) }
             AlertDialog(
                 onDismissRequest = { dialog = null },
@@ -159,15 +164,47 @@ fun FilesScreen(app: AppState, files: FileActions, goToSchema: () -> Unit = {}, 
                             supportingText = { if (taken) Text(tr("That name is already used.")) })
                         Text(tr("START WITH"), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp,
                             color = MaterialTheme.colorScheme.outline, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
-                        StartChoice(!sample, "Empty", "Design your own tables next, with a form.") { sample = false }
-                        StartChoice(sample, "Sample tables", "client, article, commande, ligne_cmd with test data.") { sample = true }
+                        StartChoice(start == "empty", "Empty", "Design your own tables next, with a form.") { start = "empty" }
+                        StartChoice(start == "sample", "Sample tables", "client, article, commande, ligne_cmd with test data.") { start = "sample" }
+                        StartChoice(start == "file", "From a file", "A .db database, or a .sql script that creates the tables.") { start = "file" }
+                        if (start == "file") {
+                            OutlinedButton(
+                                onClick = {
+                                    files.pick { f ->
+                                        if (f != null) {
+                                            picked = f
+                                            // name the database after the file unless a name was typed
+                                            if (name.isBlank()) name = f.name.substringBeforeLast('.').take(40)
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                            ) {
+                                Icon(Icons.Filled.FileOpen, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
+                                Text(picked?.name ?: tr("Choose a .db or .sql file"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            picked?.let { f ->
+                                val ok = f.name.lowercase().let { n -> n.endsWith(".db") || n.endsWith(".sqlite") || n.endsWith(".sqlite3") || n.endsWith(".sql") }
+                                Text(
+                                    if (!ok) tr("Choose a .db or .sql file")
+                                    else if (f.name.lowercase().endsWith(".sql")) tr("The script runs in the new database.")
+                                    else tr("The database file is copied as it is."),
+                                    fontSize = 12.sp, color = if (ok) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.padding(top = 4.dp),
+                                )
+                            }
+                        }
                     }
                 },
                 confirmButton = {
-                    TextButton(enabled = name.isNotBlank() && !taken, onClick = {
+                    val fileOk = picked?.name?.lowercase()?.let { n -> n.endsWith(".db") || n.endsWith(".sqlite") || n.endsWith(".sqlite3") || n.endsWith(".sql") } == true
+                    TextButton(enabled = name.isNotBlank() && !taken && (start != "file" || fileOk), onClick = {
                         dialog = null
-                        app.createDatabase(name, sample)
-                        if (!sample) { app.designerRequested = true; goToSchema() }
+                        when (start) {
+                            "file" -> picked?.let { f -> app.createDatabaseFromFile(name, f.name, f.bytes); goToSchema() }
+                            "sample" -> app.createDatabase(name, true)
+                            else -> { app.createDatabase(name, false); app.designerRequested = true; goToSchema() }
+                        }
                     }) { Text(tr("Create")) }
                 },
                 dismissButton = { TextButton(onClick = { dialog = null }) { Text(tr("Cancel")) } },
