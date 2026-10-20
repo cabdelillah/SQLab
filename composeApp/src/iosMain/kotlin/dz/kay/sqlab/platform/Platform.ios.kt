@@ -11,6 +11,8 @@ import kotlinx.cinterop.usePinned
 import platform.Foundation.NSData
 import platform.Foundation.NSDocumentDirectory
 import platform.Foundation.NSFileManager
+import platform.Foundation.NSLocale
+import platform.Foundation.preferredLanguages
 import platform.Foundation.NSSearchPathForDirectoriesInDomains
 import platform.Foundation.NSString
 import platform.Foundation.NSTemporaryDirectory
@@ -131,4 +133,4 @@ actual fun rememberFileActions(): FileActions = remember {
 actual fun BackHandler(enabled: Boolean, onBack: () -> Unit) {}
 
 actual fun deviceLanguage(): String =
-    (platform.Foundation.NSLocale.preferredLanguages.firstOrNull() as? String)?.substringBefore('-') ?: "en"
+    (NSLocale.preferredLanguages.firstOrNull() as? String)?.substringBefore('-') ?: "en"
