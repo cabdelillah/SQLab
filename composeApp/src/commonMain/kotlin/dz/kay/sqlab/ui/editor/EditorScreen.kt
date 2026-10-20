@@ -76,6 +76,7 @@ import androidx.compose.material.icons.filled.ReportProblem
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Error
@@ -174,6 +175,8 @@ fun EditorScreen(app: AppState, files: FileActions) {
     var showSnippets by remember { mutableStateOf(false) }
     // cursor offset of the statement to explain, or null when closed
     var explainAt by remember { mutableStateOf<Int?>(null) }
+    // selection to step through in the debugger, or null when closed
+    var debugAt by remember { mutableStateOf<TextRange?>(null) }
     var menu by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var suggestions by remember { mutableStateOf<Pair<IntRange, List<Suggestion>>?>(null) }
@@ -321,6 +324,9 @@ fun EditorScreen(app: AppState, files: FileActions) {
                         onClick = { menu = false; showFind = !showFind })
                     DropdownMenuItem(text = { Text(tr("Explain query")) }, leadingIcon = { Icon(Icons.Filled.Insights, null) }, onClick = {
                         menu = false; explainAt = tab.value.selection.start
+                    })
+                    DropdownMenuItem(text = { Text(tr("Debug PL/SQL")) }, leadingIcon = { Icon(Icons.Filled.BugReport, null) }, onClick = {
+                        menu = false; debugAt = tab.value.selection
                     })
                     DropdownMenuItem(text = { Text(tr("Snippets")) }, leadingIcon = { Icon(Icons.Filled.Code, null) }, onClick = {
                         menu = false; showSnippets = true
@@ -484,6 +490,7 @@ fun EditorScreen(app: AppState, files: FileActions) {
     }
 
     explainAt?.let { at -> tab?.let { t -> ExplainSheet(app, t.value.text, at) { explainAt = null } } }
+    debugAt?.let { sel -> tab?.let { t -> DebugSheet(app, t.value.text, sel.start, sel.end) { debugAt = null } } }
 
     if (showSnippets) {
         ModalBottomSheet(onDismissRequest = { showSnippets = false }) {

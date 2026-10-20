@@ -92,14 +92,16 @@ private enum class ModelKind(val label: String, val full: String) {
     MCD("MCD", "Modèle conceptuel: entities and associations"),
     MLD("MLD", "Modèle logique: tables, keys and foreign keys"),
     NF("NF", "Normal forms: keys, 2NF, 3NF, BCNF and the decomposition"),
+    DESIGN("Design", "Draw an MCD: SQLab gives the MLD and the CREATE TABLE"),
 }
 
 /** Turns a database into its Merise models: MCD (diagram) or MLD (relational schema). */
 @Composable
-fun ModelsScreen(app: AppState, files: FileActions) {
+fun ModelsScreen(app: AppState, files: FileActions, goToEditor: () -> Unit = {}) {
     val colors = MaterialTheme.colorScheme
     var kind by remember { mutableStateOf(ModelKind.MCD) }
-    var dbName by remember { mutableStateOf(app.currentDb ?: app.databases.firstOrNull()) }
+    // the database chosen in the top bar: one choice for the whole app
+    val dbName = app.currentDb
     var tables by remember { mutableStateOf<List<Session.TableInfo>?>(null) }
     // reload when the database or its schema changes (a table created, altered or dropped)
     LaunchedEffect(dbName, app.schema) { tables = dbName?.let { app.schemaOf(it) } ?: emptyList() }
@@ -112,15 +114,13 @@ fun ModelsScreen(app: AppState, files: FileActions) {
                     ModelKind.entries.forEach { k ->
                         val bg by animateColorAsState(if (kind == k) colors.secondaryContainer else colors.surfaceContainerHigh, tween(200), label = "kind")
                         Text(
-                            k.label,
-                            Modifier.clip(RoundedCornerShape(50)).background(bg).clickable { kind = k }.padding(horizontal = 18.dp, vertical = 8.dp),
+                            tr(k.label),
+                            Modifier.clip(RoundedCornerShape(50)).background(bg).clickable { kind = k }.padding(horizontal = 14.dp, vertical = 8.dp),
                             fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, softWrap = false,
                             color = if (kind == k) colors.onSecondaryContainer else colors.onSurfaceVariant,
                         )
                     }
                 }
-                Spacer(Modifier.weight(1f))
-                DatabasePicker(app.databases, dbName) { dbName = it }
             }
             Text(tr(kind.full), fontSize = 12.sp, color = colors.outline, modifier = Modifier.padding(top = 6.dp))
         }
@@ -130,6 +130,8 @@ fun ModelsScreen(app: AppState, files: FileActions) {
         when {
             // normal forms work from dependencies you type, with or without a database
             kind == ModelKind.NF -> NormalizeView(app, files, t.orEmpty())
+            // the designer starts from a blank MCD, not from a database
+            kind == ModelKind.DESIGN -> DesignView(app, files, goToEditor)
             dbName == null -> Empty("No database yet. Create one in Files.")
             t == null -> Empty("Reading ${dbName}…")
             t.isEmpty() -> Empty("$dbName has no tables yet. Create some in Schema → New table, then come back.")
@@ -138,33 +140,8 @@ fun ModelsScreen(app: AppState, files: FileActions) {
                     ModelKind.MLD -> MldView(t) { files.copyText(it); app.message = tr("MLD copied.") }
                     ModelKind.MCD -> McdView(app, dbName!!, t)
                     ModelKind.NF -> NormalizeView(app, files, t)
+                    ModelKind.DESIGN -> DesignView(app, files, goToEditor)
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun DatabasePicker(databases: List<String>, selected: String?, onPick: (String) -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    var open by remember { mutableStateOf(false) }
-    Box {
-        Row(
-            Modifier.clip(RoundedCornerShape(50)).border(1.dp, colors.outlineVariant, RoundedCornerShape(50))
-                .clickable { open = true }.padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(Icons.Filled.Storage, null, Modifier.size(16.dp), tint = colors.secondary)
-            Spacer(Modifier.width(6.dp))
-            Text(selected ?: "database", fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 130.dp))
-            Icon(Icons.Filled.ArrowDropDown, "Choose the database to convert")
-        }
-        DropdownMenu(open, { open = false }) {
-            databases.forEach { d ->
-                DropdownMenuItem(
-                    text = { Text(d, fontWeight = if (d == selected) FontWeight.SemiBold else FontWeight.Normal) },
-                    onClick = { open = false; onPick(d) },
-                )
             }
         }
     }
@@ -262,16 +239,48 @@ private fun layout(mcd: Merise.Mcd): McdLayout {
 @Composable
 private fun McdView(app: AppState, dbName: String, tables: List<Session.TableInfo>) {
     val colors = MaterialTheme.colorScheme
-    val density = LocalDensity.current
     val mcd = remember(tables) { Merise.mcd(tables) }
-    val lay = remember(mcd) { layout(mcd) }
     var names by remember(dbName) { mutableStateOf(app.associationNames(dbName)) }
     var renaming by remember { mutableStateOf<Merise.Association?>(null) }
+    McdDiagram(mcd, names, tr("Tap an association to name it. Minimums on the n side can't be read from the tables: shown as 0,n."),
+        Modifier.fillMaxSize()) { renaming = it }
+
+    renaming?.let { a ->
+        var text by remember(a.id) { mutableStateOf(names[a.id] ?: "") }
+        AlertDialog(
+            onDismissRequest = { renaming = null },
+            title = { Text(tr("Name the association")) },
+            text = {
+                Column {
+                    Text(a.legs.joinToString("  ·  ") { "${it.entity.uppercase()} (${it.cardinality})" }, fontFamily = Mono, fontSize = 12.sp,
+                        color = colors.onSurfaceVariant, modifier = Modifier.padding(bottom = 8.dp))
+                    OutlinedTextField(text, { text = it }, singleLine = true, placeholder = { Text(a.defaultName) },
+                        label = { Text(tr("Usually a verb: passer, contenir…")) })
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    app.renameAssociation(dbName, a.id, text)
+                    names = app.associationNames(dbName)
+                    renaming = null
+                }) { Text(tr("Save")) }
+            },
+            dismissButton = { TextButton(onClick = { renaming = null }) { Text(tr("Cancel")) } },
+        )
+    }
+}
+
+/** A pan-and-zoom MCD diagram; [names] overrides association names by id. Shared with the designer. */
+@Composable
+internal fun McdDiagram(mcd: Merise.Mcd, names: Map<String, String>, hint: String?, modifier: Modifier, onAssociation: ((Merise.Association) -> Unit)? = null) {
+    val colors = MaterialTheme.colorScheme
+    val density = LocalDensity.current
+    val lay = remember(mcd) { layout(mcd) }
     val sizes = remember(mcd) { mutableStateMapOf<String, IntSize>() }
     val measurer = rememberTextMeasurer()
     val labelStyle = TextStyle(fontFamily = Mono, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = colors.tertiary)
 
-    BoxWithConstraints(Modifier.fillMaxSize().clipToBounds().background(colors.surface)) {
+    BoxWithConstraints(modifier.clipToBounds().background(colors.surface)) {
         val vw = with(density) { maxWidth.toPx() }
         val vh = with(density) { maxHeight.toPx() }
         val cw = with(density) { lay.width.toPx() }
@@ -339,44 +348,21 @@ private fun McdView(app: AppState, dbName: String, tables: List<Session.TableInf
                 // associations
                 for (a in mcd.associations) {
                     val p = lay.associations[a.id] ?: continue
-                    AssociationBox(names[a.id] ?: a.defaultName, a.attributes, Modifier.centeredAt(p, density.density)) { renaming = a }
+                    AssociationBox(names[a.id] ?: a.defaultName, a.attributes, Modifier.centeredAt(p, density.density)) { onAssociation?.invoke(a) }
                 }
             }
         }
 
         // overlay: legend and fit button
         Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Bottom) {
-            Text(tr("Tap an association to name it. Minimums on the n side can't be read from the tables: shown as 0,n."),
+            if (hint != null) Text(hint,
                 fontSize = 11.sp, color = colors.outline, modifier = Modifier.weight(1f).clip(RoundedCornerShape(8.dp))
                     .background(colors.surface.copy(alpha = 0.9f)).padding(8.dp),
-            )
+            ) else Spacer(Modifier.weight(1f))
             IconButton(onClick = { val (s, o) = fit(); scale = s; pan = o }) { Icon(Icons.Filled.CenterFocusStrong, "Fit the diagram") }
         }
     }
 
-    renaming?.let { a ->
-        var text by remember(a.id) { mutableStateOf(names[a.id] ?: "") }
-        AlertDialog(
-            onDismissRequest = { renaming = null },
-            title = { Text(tr("Name the association")) },
-            text = {
-                Column {
-                    Text(a.legs.joinToString("  ·  ") { "${it.entity.uppercase()} (${it.cardinality})" }, fontFamily = Mono, fontSize = 12.sp,
-                        color = colors.onSurfaceVariant, modifier = Modifier.padding(bottom = 8.dp))
-                    OutlinedTextField(text, { text = it }, singleLine = true, placeholder = { Text(a.defaultName) },
-                        label = { Text(tr("Usually a verb: passer, contenir…")) })
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    app.renameAssociation(dbName, a.id, text)
-                    names = app.associationNames(dbName)
-                    renaming = null
-                }) { Text(tr("Save")) }
-            },
-            dismissButton = { TextButton(onClick = { renaming = null }) { Text(tr("Cancel")) } },
-        )
-    }
 }
 
 /** Places a node so that its centre is at [p] (in dp) on the diagram. */

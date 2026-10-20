@@ -137,7 +137,7 @@ fun App() {
                                 IdeView.EDITOR -> EditorScreen(app, files)
                                 IdeView.SCHEMA -> SchemaScreen(app) { screen = Screen.EDITOR }
                                 IdeView.FILES -> FilesScreen(app, files, goToSchema = { screen = Screen.SCHEMA }) { screen = Screen.EDITOR }
-                                IdeView.MODELS -> ModelsScreen(app, files)
+                                IdeView.MODELS -> ModelsScreen(app, files) { screen = Screen.EDITOR }
                                 IdeView.PRACTICE -> PracticeScreen(app, files)
                             }
                         }
@@ -199,7 +199,7 @@ fun App() {
                                 Screen.EDITOR -> EditorScreen(app, files)
                                 Screen.SCHEMA -> SchemaScreen(app) { screen = Screen.EDITOR }
                                 Screen.FILES -> FilesScreen(app, files, goToSchema = { screen = Screen.SCHEMA }) { screen = Screen.EDITOR }
-                                Screen.MODELS -> ModelsScreen(app, files)
+                                Screen.MODELS -> ModelsScreen(app, files) { screen = Screen.EDITOR }
                                 Screen.PRACTICE -> PracticeScreen(app, files)
                             }
                         }

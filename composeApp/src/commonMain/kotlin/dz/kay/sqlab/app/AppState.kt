@@ -103,7 +103,11 @@ data class SchemaSnapshot(
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AppState(private val scope: CoroutineScope) {
-    companion object { const val EMPTY_DB = "mydb" }
+    companion object {
+        const val EMPTY_DB = "mydb"
+        /** Course scripts are a few KB; beyond this the editor is too slow to draw on a phone. */
+        const val MAX_SCRIPT_BYTES = 200 * 1024
+    }
 
     private val json = Json { ignoreUnknownKeys = true; prettyPrint = true; encodeDefaults = true }
     val dir = Fs.appDir()
@@ -307,6 +311,7 @@ class AppState(private val scope: CoroutineScope) {
                 openDatabase(clean)
                 message = tr("Database {0} created from {1}.", clean, fileName)
             } else {
+                notScript(fileName, bytes)?.let { message = it; return@launch }
                 val text = bytes.decodeToString().removePrefix("﻿")
                 val (total, failed) = withContext(db) {
                     val s = Session(BundledConnection("$dbDir/$clean.db"))
@@ -418,6 +423,7 @@ class AppState(private val scope: CoroutineScope) {
             }
             lower.endsWith(".json") -> importExercises(bytes.decodeToString())
             else -> {
+                notScript(fileName, bytes)?.let { message = it; return }
                 var name = safeName(fileName.substringBeforeLast('.')).ifEmpty { "Imported" } + ".sql"
                 var i = 2
                 while (name in scripts) name = safeName(fileName.substringBeforeLast('.')) + " $i.sql".also { i++ }
@@ -433,10 +439,27 @@ class AppState(private val scope: CoroutineScope) {
 
     // ================================================================ scripts / tabs
 
+    /**
+     * Why a file can't be a script, or null. Audio, images or PDFs picked by mistake would fill the
+     * editor with garbage, and a very long text freezes it (the whole text is drawn and highlighted).
+     */
+    private fun notScript(fileName: String, bytes: ByteArray): String? = when {
+        bytes.take(8192).any { it == 0.toByte() } ->
+            tr("{0} isn't a text file. SQLab opens .sql and .txt scripts, and .db databases.", fileName)
+        bytes.size > MAX_SCRIPT_BYTES -> tr("{0} is too large for the editor ({1} KB; the limit is {2} KB).", fileName, bytes.size / 1024, MAX_SCRIPT_BYTES / 1024)
+        else -> null
+    }
+
     fun openScript(name: String, activate: Boolean = true) {
         val existing = tabs.indexOfFirst { it.fileName == name }
         if (existing >= 0) { if (activate) activeTab = existing; return }
         val text = Fs.readText("$scriptDir/$name") ?: ""
+        // a file imported before this check existed: don't let it freeze the app at every launch
+        if (text.length > MAX_SCRIPT_BYTES || text.take(8192).any { it == '\u0000' || it == '\uFFFD' }) {
+            message = tr("{0} isn't a script SQLab can open (not text, or too large). Delete it in Files.", name)
+            saveSettings()
+            return
+        }
         val tab = EditorTab(name, text)
         tabs += tab
         if (activate) activeTab = tabs.size - 1
@@ -608,6 +631,28 @@ class AppState(private val scope: CoroutineScope) {
         try { s.schema() } catch (_: Exception) { emptyList() } finally { s.conn.close() }
     }
 
+    // ================================================================ MCD designs
+
+    private val designsDir get() = "$modelsDir/designs"
+
+    /** Saved MCD designs, by name. */
+    fun designNames(): List<String> = Fs.list(designsDir).filter { it.endsWith(".json") }.map { it.removeSuffix(".json") }.sortedBy { it.lowercase() }
+
+    fun loadDesign(name: String): dz.kay.sqlab.engine.MeriseDesign.Design? =
+        Fs.readText("$designsDir/${safeName(name)}.json")?.let { runCatching { json.decodeFromString<dz.kay.sqlab.engine.MeriseDesign.Design>(it) }.getOrNull() }
+
+    fun saveDesign(d: dz.kay.sqlab.engine.MeriseDesign.Design) {
+        val n = safeName(d.name).ifEmpty { return }
+        Fs.mkdirs(designsDir)
+        Fs.writeText("$designsDir/$n.json", json.encodeToString(d))
+    }
+
+    fun deleteDesign(name: String) = Fs.delete("$designsDir/${safeName(name)}.json")
+
+    /** A database built from the design's CREATE TABLE statements. */
+    fun createDatabaseFromDesign(dbName: String, d: dz.kay.sqlab.engine.MeriseDesign.Design) =
+        createDatabaseFromFile(dbName, "${safeName(d.name).ifEmpty { "mcd" }}.sql", dz.kay.sqlab.engine.MeriseDesign.sql(d).encodeToByteArray())
+
     /** Names the user gave MCD associations, per database (the tables don't store them). */
     fun associationNames(dbName: String): Map<String, String> =
         Fs.readText("$modelsDir/$dbName.json")?.let { runCatching { json.decodeFromString<Map<String, String>>(it) }.getOrNull() } ?: emptyMap()
@@ -754,6 +799,36 @@ class AppState(private val scope: CoroutineScope) {
             val s = session ?: return@withContext unit to Result.failure(IllegalStateException("No database is open."))
             unit to runCatching { dz.kay.sqlab.engine.QueryExplainer(s).explain(unit) }
         }
+
+    // ================================================================ debugger
+
+    /**
+     * Runs the statement under the cursor (or the selection) while recording each PL/SQL step.
+     * It really runs, like Run: the output pane shows its result and its changes stay uncommitted.
+     */
+    suspend fun debug(text: String, start: Int, end: Int): dz.kay.sqlab.plsql.Debugger.Trace? {
+        val tab = active ?: return null
+        if (running) return null
+        running = true
+        val trace = try {
+            withContext(db) {
+                val s = session ?: return@withContext null
+                val units = if (start != end) ScriptSplitter.split(text).filter { it.endOffset >= minOf(start, end) && it.startOffset < maxOf(start, end) }
+                else listOfNotNull(ScriptSplitter.unitAt(text, start))
+                dz.kay.sqlab.plsql.Debugger(s).run(units)
+            }
+        } finally {
+            running = false
+        }
+        uncommitted = withContext(db) { session?.inTransaction == true }
+        if (trace != null) {
+            tab.resultAt = TimeSource.Monotonic.markNow()
+            tab.result = trace.result
+            tab.selectedGrid = 0
+            refreshSchema()
+        }
+        return trace
+    }
 
     // ================================================================ transactions
 

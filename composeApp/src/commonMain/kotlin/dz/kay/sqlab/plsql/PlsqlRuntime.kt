@@ -35,8 +35,9 @@ class CursorDef(val decl: CursorDecl, val scope: Scope) { val state = CursorStat
 class TriggerCtx(val event: String, val timing: String, val row: Boolean, val table: String)
 
 class Scope(val parent: Scope?, val label: String? = null) {
-    val vars = HashMap<String, Var>()
-    val cursors = HashMap<String, CursorDef>()
+    // declaration order, so the debugger lists them as they were declared
+    val vars: MutableMap<String, Var> = LinkedHashMap()
+    val cursors: MutableMap<String, CursorDef> = LinkedHashMap()
     val exceptions = HashMap<String, ExcDef>()
     val subs = HashMap<String, Pair<Subprogram, Scope>>()
     var trigger: TriggerCtx? = null
@@ -48,6 +49,13 @@ class Scope(val parent: Scope?, val label: String? = null) {
     fun findTrigger(): TriggerCtx? = trigger ?: parent?.findTrigger()
     fun findLabel(l: String): Scope? = if (label == l) this else parent?.findLabel(l)
 }
+
+/** What the debugger is in: an anonymous block, a procedure or function, or a trigger. [editorStart] is the
+ *  editor line of the source's first line, or null when the source is stored in the database. */
+class Frame(val name: String, val source: String, val editorStart: Int?)
+
+/** Told about every statement just before it runs (the debugger). */
+fun interface Tracer { fun statement(s: Stmt, scope: Scope) }
 
 /** A raised PL/SQL exception travelling up to a handler. */
 class PlsqlRaise(val error: OraException, val exc: ExcDef?, val line: Int) : Exception(error.text)
@@ -83,6 +91,24 @@ class PlsqlRuntime(private val session: Session) {
 
     fun invalidate() { subCache.clear(); triggerCache = null }
 
+    /** Set while debugging; null in normal runs, where frames are not kept. */
+    var tracer: Tracer? = null
+    val frames = ArrayList<Frame>()
+    val sqlRowcountNow get() = sqlRowcount
+
+    private inline fun <T> inFrame(name: String, source: () -> String, editorStart: Int?, body: () -> T): T {
+        if (tracer == null) return body()
+        frames += Frame(name, source(), editorStart)
+        try {
+            return body()
+        } finally {
+            frames.removeAt(frames.lastIndex)
+        }
+    }
+
+    private fun storedSource(name: String): String =
+        conn.query("SELECT source FROM sqlab_objects WHERE name = ?", listOf(name)).rows.firstOrNull()?.get(0)?.toString() ?: ""
+
     // ================================================================== units
 
     /**
@@ -103,7 +129,7 @@ class PlsqlRuntime(private val session: Session) {
             is AnonymousUnit -> {
                 Checker(session, this).checkBlock(unit.block)?.let { throw compileError(it) }
                 resetBudget()
-                execTop { execBlock(unit.block, Scope(globals)) }
+                inFrame("anonymous block", { text }, startLine) { execTop { execBlock(unit.block, Scope(globals)) } }
                 "PL/SQL procedure successfully completed."
             }
             is CreateSubprogramUnit -> {
@@ -317,6 +343,7 @@ class PlsqlRuntime(private val session: Session) {
 
     private fun exec(s: Stmt, scope: Scope) {
         step(s.line)
+        tracer?.statement(s, scope)
         try {
             execInner(s, scope)
         } catch (e: OraException) {
@@ -801,7 +828,9 @@ class PlsqlRuntime(private val session: Session) {
         var result: Any? = null
         var returned = false
         try {
-            execBlock(sub.block, scope)
+            // a stored subprogram shows its own source; a nested one is part of the enclosing source
+            if (defScope === globals) inFrame(sub.name, { storedSource(sub.name) }, null) { execBlock(sub.block, scope) }
+            else inFrame(sub.name, { frames.lastOrNull()?.source ?: "" }, frames.lastOrNull()?.editorStart) { execBlock(sub.block, scope) }
         } catch (r: ReturnSignal) {
             result = r.value; returned = true
         } finally {
@@ -1078,7 +1107,7 @@ class PlsqlRuntime(private val session: Session) {
         if (t.forEachRow) mutating += t.table.uppercase()
         val savedOffset = unitLineOffset
         try {
-            execTop { execBlock(t.block, scope) }
+            inFrame("TRIGGER ${t.name}", { storedSource(t.name) }, null) { execTop { execBlock(t.block, scope) } }
         } catch (e: OraException) {
             val msg = e.text.substringBefore("\nORA-06512")
             throw OraException(e.code, msg + "\nORA-06512: at \"SQLAB.${t.name}\", line ${e.line ?: 1}\nORA-04088: error during execution of trigger 'SQLAB.${t.name}'", e.hint, null, e.prefix)
