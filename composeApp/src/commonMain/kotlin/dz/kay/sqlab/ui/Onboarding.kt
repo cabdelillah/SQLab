@@ -101,9 +101,15 @@ fun Onboarding(app: AppState) {
             GuidePage(
                 "See it as MCD or MLD",
                 "Models turns any database into its Merise models: the MCD with entities, associations and cardinalities, " +
-                    "or the MLD with keys underlined and foreign keys marked #. Tips appear around the app; turn them off, " +
-                    "replay this guide, or turn on Practice (beta) in Settings.",
+                    "or the MLD with keys underlined and foreign keys marked #. Design goes the other way: draw an MCD " +
+                    "and SQLab writes the MLD and the CREATE TABLE.",
             ) { BigIcon(Icons.Filled.AccountTree) },
+            GuidePage(
+                "PL/SQL, step by step",
+                "Write blocks, procedures, functions and triggers; DBMS_OUTPUT appears in Output. To see how a block runs, " +
+                    "put the cursor in it and choose ⋮ → Debug PL/SQL: go line by line and watch each variable change. " +
+                    "Tips appear around the app; turn them off, replay this guide, or turn on Practice (beta) in Settings.",
+            ) { DebugArt() },
             if (firstLaunch) GuidePage(
                 "Load the course samples?",
                 "The samples are the exercise database commandes (client, article, commande, ligne_cmd) with test data, " +
@@ -249,6 +255,31 @@ private fun TableArt() {
             MockButton(null, "+ New table", filled = true) {}
             MockButton(null, "+ Add row", filled = false) {}
         }
+    }
+}
+
+/** A tiny debugger: the line about to run, and the variable the previous step changed. */
+@Composable
+private fun DebugArt() {
+    val colors = MaterialTheme.colorScheme
+    MockCard {
+        listOf("FOR i IN 1..3 LOOP", "  v := v + i;", "END LOOP;").forEachIndexed { i, l ->
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(if (i == 1) colors.secondaryContainer else colors.surfaceContainerLow)
+                .padding(horizontal = 6.dp, vertical = 3.dp)) {
+                Text(if (i == 1) "▶" else " ", Modifier.width(14.dp), fontSize = 11.sp, color = colors.primary)
+                Text(l, fontFamily = Mono, fontSize = 12.sp)
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        listOf(Triple("v", "3", true), Triple("i", "3", true)).forEach { (n, v, changed) ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 1.dp).clip(RoundedCornerShape(4.dp))
+                .background(if (changed) colors.tertiaryContainer else colors.surfaceContainerLow).padding(horizontal = 6.dp, vertical = 3.dp)) {
+                Text(n, Modifier.weight(1f), fontFamily = Mono, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text(v, fontFamily = Mono, fontSize = 12.sp, color = colors.onTertiaryContainer)
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text("◀   4 / 5   ▶", fontFamily = Mono, fontSize = 12.sp, color = colors.primary, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth())
     }
 }
 
