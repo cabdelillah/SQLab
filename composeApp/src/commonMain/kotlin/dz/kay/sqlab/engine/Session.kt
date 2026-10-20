@@ -123,6 +123,8 @@ class Session(val conn: SqlConnection) : SqlContext {
     internal fun dbmsPut(text: String) { dbmsLine.append(text) }
     internal fun dbmsNewLine() { dbmsBuffer += dbmsLine.toString(); dbmsLine = StringBuilder() }
     internal fun dbmsPutLine(text: String) { dbmsLine.append(text); dbmsNewLine() }
+    /** DBMS_OUTPUT lines printed so far by the running unit (the debugger shows them as it steps). */
+    fun dbmsSoFar(): List<String> = if (dbmsLine.isEmpty()) dbmsBuffer.toList() else dbmsBuffer + dbmsLine.toString()
 
     // ------------------------------------------------------------------ running
 

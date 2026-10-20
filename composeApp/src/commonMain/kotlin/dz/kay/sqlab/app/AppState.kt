@@ -777,6 +777,36 @@ class AppState(private val scope: CoroutineScope) {
             unit to runCatching { dz.kay.sqlab.engine.QueryExplainer(s).explain(unit) }
         }
 
+    // ================================================================ debugger
+
+    /**
+     * Runs the statement under the cursor (or the selection) while recording each PL/SQL step.
+     * It really runs, like Run: the output pane shows its result and its changes stay uncommitted.
+     */
+    suspend fun debug(text: String, start: Int, end: Int): dz.kay.sqlab.plsql.Debugger.Trace? {
+        val tab = active ?: return null
+        if (running) return null
+        running = true
+        val trace = try {
+            withContext(db) {
+                val s = session ?: return@withContext null
+                val units = if (start != end) ScriptSplitter.split(text).filter { it.endOffset >= minOf(start, end) && it.startOffset < maxOf(start, end) }
+                else listOfNotNull(ScriptSplitter.unitAt(text, start))
+                dz.kay.sqlab.plsql.Debugger(s).run(units)
+            }
+        } finally {
+            running = false
+        }
+        uncommitted = withContext(db) { session?.inTransaction == true }
+        if (trace != null) {
+            tab.resultAt = TimeSource.Monotonic.markNow()
+            tab.result = trace.result
+            tab.selectedGrid = 0
+            refreshSchema()
+        }
+        return trace
+    }
+
     // ================================================================ transactions
 
     /** INSERT/UPDATE/DELETE not yet committed (Oracle keeps them until COMMIT). */

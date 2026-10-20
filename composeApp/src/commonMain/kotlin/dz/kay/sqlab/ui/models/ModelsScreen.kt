@@ -100,7 +100,8 @@ private enum class ModelKind(val label: String, val full: String) {
 fun ModelsScreen(app: AppState, files: FileActions, goToEditor: () -> Unit = {}) {
     val colors = MaterialTheme.colorScheme
     var kind by remember { mutableStateOf(ModelKind.MCD) }
-    var dbName by remember { mutableStateOf(app.currentDb ?: app.databases.firstOrNull()) }
+    // the database chosen in the top bar: one choice for the whole app
+    val dbName = app.currentDb
     var tables by remember { mutableStateOf<List<Session.TableInfo>?>(null) }
     // reload when the database or its schema changes (a table created, altered or dropped)
     LaunchedEffect(dbName, app.schema) { tables = dbName?.let { app.schemaOf(it) } ?: emptyList() }
@@ -121,14 +122,7 @@ fun ModelsScreen(app: AppState, files: FileActions, goToEditor: () -> Unit = {})
                     }
                 }
             }
-            // the picker sits under the pills: with four of them there is no room beside them on a phone
-            Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(tr(kind.full), fontSize = 12.sp, color = colors.outline, modifier = Modifier.weight(1f))
-                if (kind != ModelKind.DESIGN) {
-                    Spacer(Modifier.width(8.dp))
-                    DatabasePicker(app.databases, dbName) { dbName = it }
-                }
-            }
+            Text(tr(kind.full), fontSize = 12.sp, color = colors.outline, modifier = Modifier.padding(top = 6.dp))
         }
         HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.6f))
 
@@ -148,32 +142,6 @@ fun ModelsScreen(app: AppState, files: FileActions, goToEditor: () -> Unit = {})
                     ModelKind.NF -> NormalizeView(app, files, t)
                     ModelKind.DESIGN -> DesignView(app, files, goToEditor)
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun DatabasePicker(databases: List<String>, selected: String?, onPick: (String) -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    var open by remember { mutableStateOf(false) }
-    Box {
-        Row(
-            Modifier.clip(RoundedCornerShape(50)).border(1.dp, colors.outlineVariant, RoundedCornerShape(50))
-                .clickable { open = true }.padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(Icons.Filled.Storage, null, Modifier.size(16.dp), tint = colors.secondary)
-            Spacer(Modifier.width(6.dp))
-            Text(selected ?: "database", fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 130.dp))
-            Icon(Icons.Filled.ArrowDropDown, "Choose the database to convert")
-        }
-        DropdownMenu(open, { open = false }) {
-            databases.forEach { d ->
-                DropdownMenuItem(
-                    text = { Text(d, fontWeight = if (d == selected) FontWeight.SemiBold else FontWeight.Normal) },
-                    onClick = { open = false; onPick(d) },
-                )
             }
         }
     }

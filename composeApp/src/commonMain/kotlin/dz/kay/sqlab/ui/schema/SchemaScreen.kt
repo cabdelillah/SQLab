@@ -113,10 +113,11 @@ fun SchemaScreen(app: AppState, goToEditor: () -> Unit) {
                 }
                 IconButton(onClick = { app.refreshSchema() }) { Icon(Icons.Filled.Refresh, "Refresh") }
             }
-            FilledTonalButton(onClick = { designing = true }, enabled = app.currentDb != null, modifier = Modifier.padding(top = 6.dp)) {
+            // an empty database shows one button, in the empty state below
+            if (schema.tables.isNotEmpty()) FilledTonalButton(onClick = { designing = true }, enabled = app.currentDb != null, modifier = Modifier.padding(top = 6.dp)) {
                 Icon(Icons.Filled.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(tr("New table"))
             }
-            HintCard(app, HintIds.SCHEMA_TABLES, tr("Tap a table for its columns. Long-press it to insert its name in the editor."),
+            if (schema.tables.isNotEmpty()) HintCard(app, HintIds.SCHEMA_TABLES, tr("Tap a table for its columns. Long-press it to insert its name in the editor."),
                 Modifier.padding(top = 8.dp))
         }
         if (schema.tables.isEmpty()) item {
@@ -125,7 +126,9 @@ fun SchemaScreen(app: AppState, goToEditor: () -> Unit) {
                 Text(tr("No tables yet"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
                 Text(tr("Design one with the form, or write CREATE TABLE in the editor."), color = colors.outline, fontSize = 13.sp,
                     modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
-                FilledTonalButton(onClick = { designing = true }) { Text(tr("Design a table")) }
+                FilledTonalButton(onClick = { designing = true }, enabled = app.currentDb != null) {
+                    Icon(Icons.Filled.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(tr("New table"))
+                }
             }
         }
         items(schema.tables, key = { "t:" + it.name }) { t ->
