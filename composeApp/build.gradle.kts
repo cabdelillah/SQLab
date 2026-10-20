@@ -44,6 +44,12 @@ kotlin {
                 implementation(libs.kotlinx.coroutines.swing)
             }
         }
+        // engine tests run on the JVM target, which has the real bundled SQLite: ./gradlew :composeApp:desktopTest
+        val desktopTest by getting {
+            dependencies {
+                implementation(kotlin("test"))
+            }
+        }
         commonMain.dependencies {
             implementation(compose.runtime)
             implementation(compose.foundation)

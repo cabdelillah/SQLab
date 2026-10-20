@@ -208,7 +208,7 @@ class AppState(private val scope: CoroutineScope) {
             s.run(Samples.sampleDatabase)
             s.conn.close()
         }
-        listOf("Bienvenue.sql" to Samples.welcome, "TP Rappel SQL.sql" to Samples.revisionSheet, "Exemples PL-SQL.sql" to Samples.plsqlTour)
+        listOf("Bienvenue.sql" to Samples.welcomeScript(), "TP Rappel SQL.sql" to Samples.revisionSheet, "Exemples PL-SQL.sql" to Samples.plsqlTour)
             .forEach { (name, text) -> if (!Fs.exists("$scriptDir/$name")) Fs.writeText("$scriptDir/$name", text) }
     }
 

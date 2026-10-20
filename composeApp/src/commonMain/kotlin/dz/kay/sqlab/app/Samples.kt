@@ -127,10 +127,59 @@ END;
 -- Tips
 --  • Schema tab: tables, columns, keys, data and DDL.
 --  • Long-press a table there to insert its name here.
---  • Snippets (the { } button) give you ready-made blocks.
+--  • Explain (above a result, or ⋮ → Explain query) shows how
+--    Oracle evaluates a SELECT, clause by clause.
+--  • ⋮ → Snippets gives you ready-made blocks.
 --  • SQLab checks Oracle rules: "double quotes" for text, LIMIT,
 --    GROUP BY mistakes… are reported with the real ORA- error.
+--  • INSERT, UPDATE and DELETE stay pending until COMMIT;
+--    ROLLBACK undoes them, as in Oracle.
 """.trimIndent()
+
+    val welcomeFr = """
+-- Bienvenue dans SQLab
+-- ---------------------
+-- Un atelier Oracle SQL et PL/SQL de poche, qui marche hors ligne.
+--
+-- Exécuter       : lance l'instruction sous le curseur
+-- Tout exécuter  : lance tout le script (ou la partie sélectionnée)
+--
+-- La base "commandes" est déjà chargée (client, article,
+-- commande, ligne_cmd). Placez le curseur sur une ligne ci-dessous
+-- et touchez Exécuter.
+
+SELECT * FROM client;
+
+SELECT designation, prix
+FROM article
+WHERE prix > 10000
+ORDER BY prix DESC;
+
+-- Le PL/SQL marche aussi (terminez les blocs par une ligne /, comme dans SQL Developer) :
+SET SERVEROUTPUT ON
+
+DECLARE
+    v_total NUMBER;
+BEGIN
+    SELECT COUNT(*) INTO v_total FROM client;
+    DBMS_OUTPUT.PUT_LINE('Nombre de clients : ' || v_total);
+END;
+/
+
+-- Astuces
+--  • Onglet Schéma : tables, colonnes, clés, données et DDL.
+--  • Appui long sur une table pour insérer son nom ici.
+--  • Expliquer (au-dessus d'un résultat, ou ⋮ → Expliquer la requête)
+--    montre comment Oracle évalue un SELECT, clause par clause.
+--  • ⋮ → Modèles de code donne des blocs prêts à l'emploi.
+--  • SQLab vérifie les règles d'Oracle : "guillemets doubles" pour du texte,
+--    LIMIT, erreurs de GROUP BY… sont signalés avec la vraie erreur ORA-.
+--  • INSERT, UPDATE et DELETE restent en attente jusqu'à COMMIT ;
+--    ROLLBACK les annule, comme dans Oracle.
+""".trimIndent()
+
+    /** The welcome script in the interface language. */
+    fun welcomeScript() = if (dz.kay.sqlab.ui.I18n.french) welcomeFr else welcome
 
     /** The revision sheet: questions only, the answers are yours to write. */
     val revisionSheet = """
