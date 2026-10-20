@@ -253,6 +253,7 @@ private fun StatusBar(app: AppState) {
     ) {
         StatusItem(Icons.Filled.Storage, app.currentDb ?: "no database", fg)
         StatusText("${app.schema.tables.size} tables", fg)
+        if (app.uncommitted) StatusText("● Uncommitted changes", fg)
         if (app.running) Row(verticalAlignment = Alignment.CenterVertically) {
             CircularProgressIndicator(Modifier.size(11.dp), strokeWidth = 1.5.dp, color = fg)
             Spacer(Modifier.width(6.dp)); StatusText("Running…", fg)

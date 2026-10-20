@@ -150,6 +150,8 @@ class Session(val conn: SqlConnection) : SqlContext {
                 when (u.kind) {
                     UnitKind.COMMAND -> runCommand(u, grids, log)
                     UnitKind.PLSQL -> {
+                        // CREATE PROCEDURE/FUNCTION/TRIGGER is DDL: Oracle commits first
+                        if (Lexer.significant(u.text).firstOrNull()?.isWord("CREATE") == true) commit()
                         val msg = plsql.runUnit(u.text, u.startLine, log)
                         flushDbms(log, u)
                         if (msg.isNotEmpty()) log += LogLine(LogKind.MESSAGE, msg, u.startLine)
@@ -286,14 +288,77 @@ class Session(val conn: SqlConnection) : SqlContext {
         return executeStatementInner(sig0, binds0)
     }
 
+    // ------------------------------------------------------------------ transactions
+
+    /**
+     * Like Oracle: the first INSERT/UPDATE/DELETE opens a transaction, COMMIT keeps it and ROLLBACK
+     * undoes it, and DDL (CREATE, ALTER, DROP…) commits whatever is pending first.
+     */
+    var inTransaction = false
+        private set
+    private val savepoints = ArrayList<String>()
+
+    private fun beginIfNeeded() {
+        if (!inTransaction) { conn.execute("BEGIN"); inTransaction = true }
+    }
+
+    fun commit() {
+        if (inTransaction) { conn.execute("COMMIT"); inTransaction = false; savepoints.clear() }
+    }
+
+    private fun rollback() {
+        if (inTransaction) { conn.execute("ROLLBACK"); inTransaction = false; savepoints.clear() }
+    }
+
+    private fun savepointName(t: Tok?): String =
+        t?.text?.trim('"')?.uppercase()?.takeIf { t.type == TokType.WORD || t.type == TokType.QIDENT }
+            ?: throw OraException(905, "missing keyword", "Give the savepoint a name: SAVEPOINT avant_suppression;")
+
+    private fun transactionStatement(sig: List<Tok>): SqlOutcome {
+        val w0 = sig[0].upper
+        return when (w0) {
+            "COMMIT" -> { commit(); SqlOutcome(message = "Commit complete.") }
+            "SAVEPOINT" -> {
+                val name = savepointName(sig.getOrNull(1))
+                beginIfNeeded()
+                savepoints.remove(name); savepoints += name
+                conn.execute("SAVEPOINT \"sp_$name\"")
+                SqlOutcome(message = "Savepoint created.")
+            }
+            else -> {  // ROLLBACK [WORK] [TO [SAVEPOINT] name]
+                var i = 1
+                if (sig.getOrNull(i)?.isWord("WORK") == true) i++
+                if (sig.getOrNull(i)?.isWord("TO") == true) {
+                    i++
+                    if (sig.getOrNull(i)?.isWord("SAVEPOINT") == true) i++
+                    val name = savepointName(sig.getOrNull(i))
+                    if (!inTransaction || name !in savepoints)
+                        throw OraException(1086, "savepoint '$name' never established in this session or is invalid",
+                            "Create it first with SAVEPOINT $name; after your last COMMIT. A COMMIT, ROLLBACK or any DDL (CREATE, ALTER, DROP) removes all savepoints.")
+                    conn.execute("ROLLBACK TO \"sp_$name\"")
+                    // later savepoints are gone; this one stays, and the transaction stays open
+                    while (savepoints.last() != name) savepoints.removeAt(savepoints.size - 1)
+                    SqlOutcome(message = "Rollback complete.")
+                } else {
+                    rollback(); SqlOutcome(message = "Rollback complete.")
+                }
+            }
+        }
+    }
+
     private fun executeStatementInner(sig: List<Tok>, binds: List<Any?>): SqlOutcome {
         val w0 = sig[0].upper
         val w1 = sig.getOrNull(1)?.upper ?: ""
+        val isQuery = w0 == "SELECT" || w0 == "WITH" || (w0 == "(" && sig.any { it.isWord("SELECT") })
+        val isDml = w0 == "INSERT" || w0 == "UPDATE" || w0 == "DELETE"
+        val isTransaction = w0 == "COMMIT" || w0 == "ROLLBACK" || w0 == "SAVEPOINT" || (w0 == "SET" && w1 == "TRANSACTION")
+        if (isDml) beginIfNeeded()
+        // everything else is DDL or a command: Oracle commits the open transaction first
+        else if (!isQuery && !isTransaction && w0 !in setOf("CALL", "EXPLAIN", "MERGE", "LOCK")) commit()
         try {
             return when {
-                w0 == "SELECT" || w0 == "WITH" || (w0 == "(" && sig.any { it.isWord("SELECT") }) ->
-                    SqlOutcome(rows = conn.query(translator.translate(sig), binds))
-                w0 == "INSERT" || w0 == "UPDATE" || w0 == "DELETE" -> {
+                isQuery -> SqlOutcome(rows = conn.query(translator.translate(sig), binds))
+                isDml -> {
                     val n = TriggerDml(this).run(sig, binds)
                     SqlOutcome(changed = n, message = rowsMsg(n, when (w0) { "INSERT" -> "inserted"; "UPDATE" -> "updated"; else -> "deleted" }))
                 }
@@ -312,10 +377,8 @@ class Session(val conn: SqlConnection) : SqlContext {
                     conn.execute("ALTER TABLE ${quoteIdent(sig[1].text)} RENAME TO ${quoteIdent(sig[3].text)}")
                     invalidateSchema(); SqlOutcome(message = "Table renamed.")
                 }
-                w0 == "COMMIT" -> SqlOutcome(message = "Commit complete.")
-                w0 == "ROLLBACK" -> SqlOutcome(message = "Rollback complete. (SQLab saves every change immediately, so nothing was undone.)")
-                w0 == "SAVEPOINT" -> SqlOutcome(message = "Savepoint created.")
                 w0 == "SET" && w1 == "TRANSACTION" -> SqlOutcome(message = "Transaction set.")
+                isTransaction -> transactionStatement(sig)
                 w0 == "COMMENT" -> SqlOutcome(message = "Comment created.")
                 w0 == "GRANT" || w0 == "REVOKE" -> SqlOutcome(message = "${w0.lowercase().replaceFirstChar { it.uppercase() }} succeeded. (SQLab has a single user, so privileges have no effect.)")
                 w0 == "CALL" -> {

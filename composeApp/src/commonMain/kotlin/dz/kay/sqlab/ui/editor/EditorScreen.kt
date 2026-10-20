@@ -319,6 +319,29 @@ fun EditorScreen(app: AppState, files: FileActions) {
         AnimatedVisibility(app.running, enter = fadeIn(tween(120)), exit = fadeOut(tween(250))) {
             LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
         }
+        // open transaction: Oracle keeps INSERT/UPDATE/DELETE pending until COMMIT
+        AnimatedVisibility(
+            app.uncommitted,
+            enter = expandVertically(tween(200)) + fadeIn(),
+            exit = shrinkVertically(tween(180)) + fadeOut(),
+        ) {
+            val colors = MaterialTheme.colorScheme
+            val warn = LocalEditorColors.current.warningMark
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp).clip(RoundedCornerShape(10.dp))
+                    .background(warn.copy(alpha = 0.12f)).padding(start = 12.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(8.dp).clip(RoundedCornerShape(4.dp)).background(warn))
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+                    Text("Uncommitted changes", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Kept only after COMMIT. ROLLBACK undoes them.", fontSize = 11.sp, color = colors.onSurfaceVariant)
+                }
+                TextButton(onClick = { app.endTransaction(commit = false) }) { Text("Rollback", color = colors.error) }
+                TextButton(onClick = { app.endTransaction(commit = true) }) { Text("Commit") }
+            }
+        }
         if (!imeVisible) HintCard(
             app, HintIds.EDITOR_RUN,
             "▶ Run runs only the statement under the cursor. ⏩ Run all runs the whole script, one result per query.",

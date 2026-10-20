@@ -262,7 +262,7 @@ class AppState(private val scope: CoroutineScope) {
     fun openDatabase(name: String) {
         scope.launch {
             withContext(db) {
-                session?.conn?.close()
+                closeSession()
                 val s = Session(BundledConnection("$dbDir/$name.db"))
                 s.strict = settings.strictOracle
                 s.plsql.maxSeconds = settings.maxSeconds
@@ -293,7 +293,7 @@ class AppState(private val scope: CoroutineScope) {
     fun deleteDatabase(name: String) {
         scope.launch {
             withContext(db) {
-                if (currentDb == name) { session?.conn?.close(); session = null }
+                if (currentDb == name) { closeSession(); session = null }
                 Fs.delete("$dbDir/$name.db"); Fs.delete("$dbDir/$name.db-wal"); Fs.delete("$dbDir/$name.db-shm")
             }
             refreshLists()
@@ -318,7 +318,7 @@ class AppState(private val scope: CoroutineScope) {
         scope.launch {
             val wasCurrent = currentDb == old
             withContext(db) {
-                if (wasCurrent) { session?.conn?.close(); session = null }
+                if (wasCurrent) { closeSession(); session = null }
                 Fs.rename("$dbDir/$old.db", "$dbDir/$clean.db")
             }
             refreshLists()
@@ -340,7 +340,7 @@ class AppState(private val scope: CoroutineScope) {
     fun resetSampleDatabase() {
         scope.launch {
             withContext(db) {
-                if (currentDb == Samples.SAMPLE_DB) { session?.conn?.close(); session = null }
+                if (currentDb == Samples.SAMPLE_DB) { closeSession(); session = null }
                 Fs.delete("$dbDir/${Samples.SAMPLE_DB}.db")
                 val s = Session(BundledConnection("$dbDir/${Samples.SAMPLE_DB}.db"))
                 s.run(Samples.sampleDatabase)
@@ -505,6 +505,7 @@ class AppState(private val scope: CoroutineScope) {
                 result
             }
             running = false
+            uncommitted = withContext(db) { session?.inTransaction == true }
             if (r != null) {
                 tab.resultAt = TimeSource.Monotonic.markNow()
                 tab.result = r
@@ -682,9 +683,40 @@ class AppState(private val scope: CoroutineScope) {
 
     /** Runs SQL built by a form (table designer, row editor): kept in History, schema refreshed. */
     suspend fun execute(sql: String): RunResult? {
-        val r = withContext(db) { session?.run(sql) } ?: return null
+        val r = withContext(db) {
+            val s = session ?: return@withContext null
+            // a form commits its own change, but never the user's open transaction
+            val wasOpen = s.inTransaction
+            val out = s.run(sql)
+            if (!wasOpen && !out.hasErrors) s.commit()
+            out
+        } ?: return null
+        uncommitted = withContext(db) { session?.inTransaction == true }
         addHistory(sql.trim(), !r.hasErrors)
         refreshSchema()
         return r
+    }
+
+    // ================================================================ transactions
+
+    /** INSERT/UPDATE/DELETE not yet committed (Oracle keeps them until COMMIT). */
+    var uncommitted by mutableStateOf(false)
+        private set
+
+    /** COMMIT or ROLLBACK from the editor's transaction bar; shown in Output like a typed statement. */
+    fun endTransaction(commit: Boolean) {
+        scope.launch {
+            val r = withContext(db) { session?.run(if (commit) "COMMIT" else "ROLLBACK") } ?: return@launch
+            uncommitted = withContext(db) { session?.inTransaction == true }
+            active?.let { it.result = r }
+            message = if (commit) "Changes committed." else "Changes rolled back."
+            refreshSchema()
+        }
+    }
+
+    /** Switching or closing a database commits, like SQL*Plus on exit. */
+    private fun closeSession() {
+        session?.let { s -> try { s.commit() } catch (_: Exception) {}; s.conn.close() }
+        uncommitted = false
     }
 }

@@ -35,7 +35,9 @@ The goal: code written for an Oracle exam runs and behaves like Oracle wherever 
 - `ALTER TABLE … ADD CONSTRAINT / DROP CONSTRAINT / MODIFY` (SQLite cannot; SQLab rebuilds the table).
 - Dictionary views: `USER_TABLES`, `USER_TAB_COLUMNS`, `USER_OBJECTS`.
 - Errors are reported with the Oracle code you would see (`ORA-00942`, `ORA-00001`, `ORA-02291`…).
-- Auto-commit: `COMMIT` is accepted; `ROLLBACK` explains that changes are already saved.
+- Transactions like Oracle: INSERT/UPDATE/DELETE stay pending until `COMMIT`; `ROLLBACK` and
+  `ROLLBACK TO SAVEPOINT` undo them; DDL commits first; a failed statement only undoes itself.
+  Switching database commits; quitting without COMMIT loses pending changes, as in an Oracle session.
 
 ## PL/SQL simulator scope
 
