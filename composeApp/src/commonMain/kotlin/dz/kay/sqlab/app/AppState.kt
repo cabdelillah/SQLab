@@ -103,7 +103,11 @@ data class SchemaSnapshot(
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AppState(private val scope: CoroutineScope) {
-    companion object { const val EMPTY_DB = "mydb" }
+    companion object {
+        const val EMPTY_DB = "mydb"
+        /** Course scripts are a few KB; beyond this the editor is too slow to draw on a phone. */
+        const val MAX_SCRIPT_BYTES = 200 * 1024
+    }
 
     private val json = Json { ignoreUnknownKeys = true; prettyPrint = true; encodeDefaults = true }
     val dir = Fs.appDir()
@@ -307,6 +311,7 @@ class AppState(private val scope: CoroutineScope) {
                 openDatabase(clean)
                 message = tr("Database {0} created from {1}.", clean, fileName)
             } else {
+                notScript(fileName, bytes)?.let { message = it; return@launch }
                 val text = bytes.decodeToString().removePrefix("﻿")
                 val (total, failed) = withContext(db) {
                     val s = Session(BundledConnection("$dbDir/$clean.db"))
@@ -418,6 +423,7 @@ class AppState(private val scope: CoroutineScope) {
             }
             lower.endsWith(".json") -> importExercises(bytes.decodeToString())
             else -> {
+                notScript(fileName, bytes)?.let { message = it; return }
                 var name = safeName(fileName.substringBeforeLast('.')).ifEmpty { "Imported" } + ".sql"
                 var i = 2
                 while (name in scripts) name = safeName(fileName.substringBeforeLast('.')) + " $i.sql".also { i++ }
@@ -433,10 +439,27 @@ class AppState(private val scope: CoroutineScope) {
 
     // ================================================================ scripts / tabs
 
+    /**
+     * Why a file can't be a script, or null. Audio, images or PDFs picked by mistake would fill the
+     * editor with garbage, and a very long text freezes it (the whole text is drawn and highlighted).
+     */
+    private fun notScript(fileName: String, bytes: ByteArray): String? = when {
+        bytes.take(8192).any { it == 0.toByte() } ->
+            tr("{0} isn't a text file. SQLab opens .sql and .txt scripts, and .db databases.", fileName)
+        bytes.size > MAX_SCRIPT_BYTES -> tr("{0} is too large for the editor ({1} KB; the limit is {2} KB).", fileName, bytes.size / 1024, MAX_SCRIPT_BYTES / 1024)
+        else -> null
+    }
+
     fun openScript(name: String, activate: Boolean = true) {
         val existing = tabs.indexOfFirst { it.fileName == name }
         if (existing >= 0) { if (activate) activeTab = existing; return }
         val text = Fs.readText("$scriptDir/$name") ?: ""
+        // a file imported before this check existed: don't let it freeze the app at every launch
+        if (text.length > MAX_SCRIPT_BYTES || text.take(8192).any { it == '\u0000' || it == '\uFFFD' }) {
+            message = tr("{0} isn't a script SQLab can open (not text, or too large). Delete it in Files.", name)
+            saveSettings()
+            return
+        }
         val tab = EditorTab(name, text)
         tabs += tab
         if (activate) activeTab = tabs.size - 1

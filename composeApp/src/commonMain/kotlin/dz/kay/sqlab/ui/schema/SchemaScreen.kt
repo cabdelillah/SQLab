@@ -69,6 +69,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -124,7 +125,7 @@ fun SchemaScreen(app: AppState, goToEditor: () -> Unit) {
             Column(Modifier.fillMaxWidth().padding(vertical = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(Icons.Filled.TableChart, null, Modifier.size(40.dp), tint = colors.outline)
                 Text(tr("No tables yet"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
-                Text(tr("Design one with the form, or write CREATE TABLE in the editor."), color = colors.outline, fontSize = 13.sp,
+                Text(tr("Design one with the form, or write CREATE TABLE in the editor."), color = colors.outline, fontSize = 13.sp, textAlign = TextAlign.Center,
                     modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
                 FilledTonalButton(onClick = { designing = true }, enabled = app.currentDb != null) {
                     Icon(Icons.Filled.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(tr("New table"))
