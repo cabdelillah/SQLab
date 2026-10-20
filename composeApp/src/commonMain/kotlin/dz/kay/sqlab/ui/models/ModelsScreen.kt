@@ -90,6 +90,7 @@ import kotlin.math.sqrt
 private enum class ModelKind(val label: String, val full: String) {
     MCD("MCD", "Modèle conceptuel: entities and associations"),
     MLD("MLD", "Modèle logique: tables, keys and foreign keys"),
+    NF("NF", "Normal forms: keys, 2NF, 3NF, BCNF and the decomposition"),
 }
 
 /** Turns a database into its Merise models: MCD (diagram) or MLD (relational schema). */
@@ -111,7 +112,7 @@ fun ModelsScreen(app: AppState, files: FileActions) {
                         val bg by animateColorAsState(if (kind == k) colors.secondaryContainer else colors.surfaceContainerHigh, tween(200), label = "kind")
                         Text(
                             k.label,
-                            Modifier.clip(RoundedCornerShape(50)).background(bg).clickable { kind = k }.padding(horizontal = 22.dp, vertical = 8.dp),
+                            Modifier.clip(RoundedCornerShape(50)).background(bg).clickable { kind = k }.padding(horizontal = 18.dp, vertical = 8.dp),
                             fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, softWrap = false,
                             color = if (kind == k) colors.onSecondaryContainer else colors.onSurfaceVariant,
                         )
@@ -126,6 +127,8 @@ fun ModelsScreen(app: AppState, files: FileActions) {
 
         val t = tables
         when {
+            // normal forms work from dependencies you type, with or without a database
+            kind == ModelKind.NF -> NormalizeView(app, files, t.orEmpty())
             dbName == null -> Empty("No database yet. Create one in Files.")
             t == null -> Empty("Reading ${dbName}…")
             t.isEmpty() -> Empty("$dbName has no tables yet. Create some in Schema → New table, then come back.")
@@ -133,6 +136,7 @@ fun ModelsScreen(app: AppState, files: FileActions) {
                 when (k) {
                     ModelKind.MLD -> MldView(t) { files.copyText(it); app.message = "MLD copied." }
                     ModelKind.MCD -> McdView(app, dbName!!, t)
+                    ModelKind.NF -> NormalizeView(app, files, t)
                 }
             }
         }
