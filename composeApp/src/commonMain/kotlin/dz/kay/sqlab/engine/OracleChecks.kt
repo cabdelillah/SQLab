@@ -12,7 +12,11 @@ data class Finding(val level: Level, val line: Int, val message: String, val err
  * Checks Oracle rules that SQLite doesn't enforce, so code that works in SQLab
  * also works on the exam's Oracle.
  */
-class OracleChecks(private val columnsOf: (String) -> List<String>?) {
+class OracleChecks(
+    private val columnsOf: (String) -> List<String>?,
+    /** The user's tables, to suggest a table to join through. */
+    private val tables: () -> List<String> = { emptyList() },
+) {
 
     private val sqliteOnlyFunctions = mapOf(
         "IFNULL" to "NVL", "GROUP_CONCAT" to "LISTAGG", "STRFTIME" to "TO_CHAR", "DATETIME" to "SYSDATE or TO_DATE",
@@ -103,7 +107,119 @@ class OracleChecks(private val columnsOf: (String) -> List<String>?) {
         }
 
         checkSelects(sig, out)
+        checkJoins(sig, { t, e -> err(t, e) }, { t, m -> warn(t, m) })
         return out
+    }
+
+    // ------------------------------------------------------------ JOIN rules
+
+    private val joinStarters = setOf("JOIN", "NATURAL", "INNER", "LEFT", "RIGHT", "FULL", "CROSS")
+    private val notAnAlias = joinStarters + clauseWords + setOf("OUTER", "ON", "USING", "AS")
+
+    /** Edit distance, to recognise a mistyped keyword read as an alias (naural -> NATURAL). */
+    private fun distance(a: String, b: String): Int {
+        val d = Array(a.length + 1) { IntArray(b.length + 1) }
+        for (i in 0..a.length) d[i][0] = i
+        for (j in 0..b.length) d[0][j] = j
+        for (i in 1..a.length) for (j in 1..b.length)
+            d[i][j] = minOf(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + if (a[i - 1] == b[j - 1]) 0 else 1)
+        return d[a.length][b.length]
+    }
+
+    /**
+     * Oracle rejects INNER/LEFT/RIGHT/FULL JOIN without ON or USING (ORA-00905). It accepts a NATURAL JOIN
+     * between tables with no column in common, but that silently pairs every row with every row, so warn.
+     */
+    private fun checkJoins(sig: List<Tok>, err: (Tok, OraException) -> Unit, warn: (Tok, String) -> Unit) {
+        val d = depths(sig)
+        for (f in sig.indices) {
+            if (!sig[f].isWord("FROM")) continue
+            val depth = d[f]
+            // the FROM clause runs until the next clause word (or a closing parenthesis) at the same depth
+            var end = f + 1
+            while (end < sig.size && d[end] >= depth &&
+                !(d[end] == depth && sig[end].type == TokType.WORD && sig[end].upper in clauseWords)) end++
+
+            val leftCols = LinkedHashSet<String>()
+            val leftTables = ArrayList<String>()
+            var lastAlias: Tok? = null
+            var lastTable: String? = null
+
+            // reads "table [alias]" or "(subquery) [alias]"; returns the index after it
+            fun readRef(start: Int): Int {
+                var k = start
+                lastAlias = null; lastTable = null
+                if (k >= end) return k
+                if (sig[k].isOp("(")) {
+                    k++
+                    while (k < end && !(d[k] == depth && sig[k].isOp(")"))) k++
+                    k++
+                } else if (sig[k].type == TokType.WORD || sig[k].type == TokType.QIDENT) {
+                    var name = sig[k].text.trim('"'); k++
+                    while (k + 1 < end && sig[k].isOp(".")) { name = sig[k + 1].text.trim('"'); k += 2 }
+                    lastTable = name
+                }
+                if (k < end && sig[k].isWord("AS")) k++
+                if (k < end && d[k] == depth && (sig[k].type == TokType.WORD || sig[k].type == TokType.QIDENT) && sig[k].upper !in notAnAlias) {
+                    lastAlias = sig[k]; k++
+                }
+                return k
+            }
+            fun addLeft() { lastTable?.let { t -> leftTables += t; columnsOf(t)?.forEach { leftCols += it.uppercase() } } }
+
+            var k = readRef(f + 1)
+            addLeft()
+            while (k < end) {
+                val t = sig[k]
+                when {
+                    d[k] != depth -> k++
+                    t.isOp(",") -> { k = readRef(k + 1); addLeft() }
+                    t.type == TokType.WORD && t.upper in joinStarters -> {
+                        var natural = false; var cross = false
+                        while (k < end && sig[k].type == TokType.WORD && (sig[k].upper in joinStarters || sig[k].upper == "OUTER") && !sig[k].isWord("JOIN")) {
+                            if (sig[k].isWord("NATURAL")) natural = true
+                            if (sig[k].isWord("CROSS")) cross = true
+                            k++
+                        }
+                        if (k >= end || !sig[k].isWord("JOIN")) { k++; continue }
+                        val joinTok = sig[k]
+                        val aliasBefore = lastAlias; val tableBefore = leftTables.lastOrNull()
+                        k = readRef(k + 1)
+                        val right = lastTable
+                        val hasCondition = k < end && sig[k].type == TokType.WORD && sig[k].upper in setOf("ON", "USING")
+
+                        if (!natural && !cross && !hasCondition) {
+                            val typo = aliasBefore?.let { a -> listOf("NATURAL", "INNER", "LEFT", "RIGHT", "CROSS")
+                                .firstOrNull { kw -> distance(a.upper, kw) in 1..2 } }
+                            val hint = if (typo != null)
+                                "\"${aliasBefore.text}\" was read as an alias for ${tableBefore?.uppercase() ?: "the table"}, so this is a plain JOIN with no ON. Did you mean $typo JOIN?"
+                            else "A JOIN needs a condition: add ON table1.col = table2.col (or USING (col)), or write NATURAL JOIN to match the columns with the same name."
+                            err(joinTok, OraException(905, "missing keyword", hint))
+                        }
+                        if (natural && right != null && leftTables.isNotEmpty()) {
+                            val rightCols = columnsOf(right)?.map { it.uppercase() }?.toSet()
+                            if (rightCols != null && leftCols.isNotEmpty() && leftCols.none { it in rightCols }) {
+                                val used = (leftTables + right).map { it.uppercase() }.toSet()
+                                val bridge = tables().firstOrNull { b ->
+                                    b.uppercase() !in used && columnsOf(b)?.map { it.uppercase() }?.let { bc ->
+                                        bc.any { it in leftCols } && bc.any { it in rightCols } } == true
+                                }
+                                val left = leftTables.joinToString(" + ") { it.uppercase() }
+                                warn(joinTok, "$left and ${right.uppercase()} have no column in common, so this NATURAL JOIN pairs every row " +
+                                    "with every row (a cartesian product) instead of matching them." +
+                                    (bridge?.let { b -> " Join through ${b.uppercase()} first: NATURAL JOIN ${b.lowercase()} NATURAL JOIN ${right.lowercase()}." } ?: ""))
+                            }
+                        }
+                        lastTable = right; addLeft()
+                        if (hasCondition) {
+                            k++
+                            while (k < end && !(d[k] == depth && (sig[k].isOp(",") || (sig[k].type == TokType.WORD && sig[k].upper in joinStarters)))) k++
+                        }
+                    }
+                    else -> k++
+                }
+            }
+        }
     }
 
     // ------------------------------------------------------------ SELECT rules

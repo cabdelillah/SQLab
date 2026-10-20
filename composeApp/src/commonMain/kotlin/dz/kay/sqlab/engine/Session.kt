@@ -37,7 +37,7 @@ class Session(val conn: SqlConnection) : SqlContext {
 
     private val columnCache = HashMap<String, List<String>?>()
     private val translator = SqlTranslator(this)
-    val checks = OracleChecks { columnsOf(it) }
+    val checks = OracleChecks(columnsOf = { columnsOf(it) }, tables = { userTables() })
     val plsql = PlsqlRuntime(this)
 
     /** Lines added by DBMS_OUTPUT during the current run. */
