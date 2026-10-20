@@ -96,9 +96,9 @@ compose.desktop {
             packageVersion = "1.0.0"
             description = "Offline Oracle SQL and PL/SQL workbench"
             vendor = "Abdelillah"
-            macOS { bundleID = "dz.kay.sqlab" }
-            windows { menuGroup = "SQLab"; perUserInstall = true; upgradeUuid = "6f2a8c1e-4b7d-4e2a-9c3f-5a1d8e0b7c24" }
-            linux { packageName = "sqlab"; menuGroup = "Development" }
+            macOS { bundleID = "dz.kay.sqlab"; iconFile.set(project.file("icons/SQLab.icns")) }
+            windows { menuGroup = "SQLab"; perUserInstall = true; upgradeUuid = "6f2a8c1e-4b7d-4e2a-9c3f-5a1d8e0b7c24"; iconFile.set(project.file("icons/SQLab.ico")) }
+            linux { packageName = "sqlab"; menuGroup = "Development"; iconFile.set(project.file("icons/SQLab.png")) }
         }
     }
 }
