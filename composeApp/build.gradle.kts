@@ -71,8 +71,8 @@ android {
         applicationId = "dz.kay.sqlab"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2"
     }
     packaging {
         resources {
@@ -99,7 +99,7 @@ compose.desktop {
             // each installer is built on its own OS (jpackage can't cross-build)
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "SQLab"
-            packageVersion = "1.1.0"
+            packageVersion = "1.2.0"
             description = "Offline Oracle SQL and PL/SQL workbench"
             vendor = "Abdelillah"
             macOS { bundleID = "dz.kay.sqlab"; iconFile.set(project.file("icons/SQLab.icns")) }
