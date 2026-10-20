@@ -172,7 +172,12 @@ private fun Source(step: Debugger.Step, atEnd: Boolean, failed: Boolean, modifie
     val editor = LocalEditorColors.current
     val lines = remember(step.source) { step.source.lines() }
     val list = rememberLazyListState()
-    LaunchedEffect(step.source, step.line) { list.animateScrollToItem((step.line - 3).coerceAtLeast(0)) }
+    // scroll only when the line is off screen, so a short block stays still
+    LaunchedEffect(step.source, step.line) {
+        val visible = list.layoutInfo.visibleItemsInfo.map { it.index }
+        val i = step.line - 1
+        if (visible.isEmpty() || i <= visible.first() && visible.first() > 0 || i >= visible.last()) list.animateScrollToItem((step.line - 3).coerceAtLeast(0))
+    }
     val mark = if (atEnd && failed) colors.errorContainer else colors.secondaryContainer
     Column(modifier.fillMaxWidth().background(editor.background)) {
         Text(
@@ -186,7 +191,7 @@ private fun Source(step: Debugger.Step, atEnd: Boolean, failed: Boolean, modifie
                 val bg by animateColorAsState(if (current) mark else Color.Transparent, tween(160), label = "line")
                 Row(Modifier.fillMaxWidth().background(bg).padding(end = 8.dp)) {
                     Text((i + 1).toString(), Modifier.width(36.dp).padding(end = 6.dp), fontFamily = Mono, fontSize = 12.sp,
-                        color = if (current) colors.onSecondaryContainer else editor.gutter, textAlign = TextAlign.End)
+                        color = if (current) colors.onSecondaryContainer else colors.outline, textAlign = TextAlign.End)
                     Text(if (current) "▶" else " ", Modifier.width(14.dp), fontSize = 11.sp, color = if (atEnd) colors.error else colors.primary)
                     Text(l, fontFamily = Mono, fontSize = 13.sp, color = if (current) colors.onSurface else colors.onSurfaceVariant)
                 }
@@ -287,6 +292,8 @@ private fun Finished(t: Debugger.Trace, uncommitted: Boolean) {
                 if (l.hint.isNotEmpty()) Text(l.hint, fontSize = 13.sp, color = colors.onSurfaceVariant)
             }
             LogKind.OUTPUT -> Text(l.text, fontFamily = Mono, fontSize = 13.sp)
+            // tips (SET SERVEROUTPUT ON…) are for the Output pane, not here
+            LogKind.INFO -> {}
             else -> Text(l.text, fontSize = 13.sp, color = colors.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
         }
     }
