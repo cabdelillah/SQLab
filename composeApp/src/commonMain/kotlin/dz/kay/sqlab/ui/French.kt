@@ -3,6 +3,10 @@ package dz.kay.sqlab.ui
 /** French texts, keyed by the English text used in the code. */
 internal object French {
     val texts: Map<String, String> = mapOf(
+        "From a table" to "Depuis une table",
+        "1NF" to "1FN",
+        "2NF" to "2FN",
+        "3NF" to "3FN",
         "Language" to "Langue",
         "Automatic" to "Automatique",
         "Automatic follows your device's language. Oracle error codes stay in English, as Oracle shows them." to "Automatique suit la langue de votre appareil. Les codes d'erreur Oracle restent en anglais, comme Oracle les affiche.",

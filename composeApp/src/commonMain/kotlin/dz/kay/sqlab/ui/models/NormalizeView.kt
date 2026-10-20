@@ -74,7 +74,7 @@ fun NormalizeView(app: AppState, files: FileActions, tables: List<Session.TableI
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 AssistChip(onClick = { attrs = EXAMPLE_ATTRS; fds = EXAMPLE_FDS }, label = { Text(tr("Example: flat COMMANDE")) },
                     leadingIcon = { Icon(Icons.Filled.Lightbulb, null, Modifier.size(16.dp)) })
-                if (tables.isNotEmpty()) Picker("From a table", tables.map { it.name.uppercase() }, Modifier.width(180.dp)) { name ->
+                if (tables.isNotEmpty()) Picker(tr("From a table"), tables.map { it.name.uppercase() }, Modifier.width(180.dp)) { name ->
                     val t = tables.first { it.name.equals(name, ignoreCase = true) }
                     attrs = t.columns.joinToString(", ") { it.name.lowercase() }
                     val key = t.columns.filter { it.pk }.map { it.name.lowercase() }
@@ -174,11 +174,11 @@ private fun Ladder(a: Normalizer.Analysis) {
                     verticalAlignment = Alignment.CenterVertically) {
                     Icon(if (pass) Icons.Filled.Check else Icons.Filled.Close, null, Modifier.size(14.dp), tint = tint)
                     Spacer(Modifier.width(4.dp))
-                    Text(name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = tint, maxLines = 1, softWrap = false)
+                    Text(tr(name), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = tint, maxLines = 1, softWrap = false)
                 }
             }
         }
-        Text(tr("This relation is in {0}.", a.highestForm), fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
+        Text(tr("This relation is in {0}.", tr(a.highestForm)), fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
     }
 }
 
