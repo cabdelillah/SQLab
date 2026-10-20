@@ -608,6 +608,28 @@ class AppState(private val scope: CoroutineScope) {
         try { s.schema() } catch (_: Exception) { emptyList() } finally { s.conn.close() }
     }
 
+    // ================================================================ MCD designs
+
+    private val designsDir get() = "$modelsDir/designs"
+
+    /** Saved MCD designs, by name. */
+    fun designNames(): List<String> = Fs.list(designsDir).filter { it.endsWith(".json") }.map { it.removeSuffix(".json") }.sortedBy { it.lowercase() }
+
+    fun loadDesign(name: String): dz.kay.sqlab.engine.MeriseDesign.Design? =
+        Fs.readText("$designsDir/${safeName(name)}.json")?.let { runCatching { json.decodeFromString<dz.kay.sqlab.engine.MeriseDesign.Design>(it) }.getOrNull() }
+
+    fun saveDesign(d: dz.kay.sqlab.engine.MeriseDesign.Design) {
+        val n = safeName(d.name).ifEmpty { return }
+        Fs.mkdirs(designsDir)
+        Fs.writeText("$designsDir/$n.json", json.encodeToString(d))
+    }
+
+    fun deleteDesign(name: String) = Fs.delete("$designsDir/${safeName(name)}.json")
+
+    /** A database built from the design's CREATE TABLE statements. */
+    fun createDatabaseFromDesign(dbName: String, d: dz.kay.sqlab.engine.MeriseDesign.Design) =
+        createDatabaseFromFile(dbName, "${safeName(d.name).ifEmpty { "mcd" }}.sql", dz.kay.sqlab.engine.MeriseDesign.sql(d).encodeToByteArray())
+
     /** Names the user gave MCD associations, per database (the tables don't store them). */
     fun associationNames(dbName: String): Map<String, String> =
         Fs.readText("$modelsDir/$dbName.json")?.let { runCatching { json.decodeFromString<Map<String, String>>(it) }.getOrNull() } ?: emptyMap()
