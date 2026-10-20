@@ -1,6 +1,8 @@
 package dz.kay.sqlab.ui.schema
 
 import dz.kay.sqlab.ui.common.HintCard
+import dz.kay.sqlab.ui.trCount
+import dz.kay.sqlab.ui.tr
 import dz.kay.sqlab.ui.common.HintIds
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -107,23 +109,23 @@ fun SchemaScreen(app: AppState, goToEditor: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(app.currentDb ?: "", style = MaterialTheme.typography.titleLarge)
-                    Text(plural(schema.tables.size, "table") + " · " + plural(schema.views.size, "view") + " · " + plural(schema.objects.size, "PL/SQL object"), fontSize = 13.sp, color = colors.outline)
+                    Text(trCount(schema.tables.size, "{0} table", "{0} tables") + " · " + trCount(schema.views.size, "{0} view", "{0} views") + " · " + trCount(schema.objects.size, "{0} PL/SQL object", "{0} PL/SQL objects"), fontSize = 13.sp, color = colors.outline)
                 }
                 IconButton(onClick = { app.refreshSchema() }) { Icon(Icons.Filled.Refresh, "Refresh") }
             }
             FilledTonalButton(onClick = { designing = true }, enabled = app.currentDb != null, modifier = Modifier.padding(top = 6.dp)) {
-                Icon(Icons.Filled.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("New table")
+                Icon(Icons.Filled.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(tr("New table"))
             }
-            HintCard(app, HintIds.SCHEMA_TABLES, "Tap a table for its columns. Long-press it to insert its name in the editor.",
+            HintCard(app, HintIds.SCHEMA_TABLES, tr("Tap a table for its columns. Long-press it to insert its name in the editor."),
                 Modifier.padding(top = 8.dp))
         }
         if (schema.tables.isEmpty()) item {
             Column(Modifier.fillMaxWidth().padding(vertical = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(Icons.Filled.TableChart, null, Modifier.size(40.dp), tint = colors.outline)
-                Text("No tables yet", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
-                Text("Design one with the form, or write CREATE TABLE in the editor.", color = colors.outline, fontSize = 13.sp,
+                Text(tr("No tables yet"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+                Text(tr("Design one with the form, or write CREATE TABLE in the editor."), color = colors.outline, fontSize = 13.sp,
                     modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
-                FilledTonalButton(onClick = { designing = true }) { Text("Design a table") }
+                FilledTonalButton(onClick = { designing = true }) { Text(tr("Design a table")) }
             }
         }
         items(schema.tables, key = { "t:" + it.name }) { t ->
@@ -132,7 +134,7 @@ fun SchemaScreen(app: AppState, goToEditor: () -> Unit) {
             Card(
                 Modifier.animateItem().fillMaxWidth().combinedClickable(
                     onClick = { expanded = if (open) expanded - t.name else expanded + t.name },
-                    onLongClick = { app.insertText(t.name); app.message = "Inserted ${t.name} in ${app.active?.title ?: "the editor"}." },
+                    onLongClick = { app.insertText(t.name); app.message = tr("Inserted {0} in {1}.", t.name, app.active?.title ?: tr("the editor")) },
                 ),
                 colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),
             ) {
@@ -140,7 +142,7 @@ fun SchemaScreen(app: AppState, goToEditor: () -> Unit) {
                     Icon(Icons.Filled.TableChart, null, Modifier.size(20.dp), tint = colors.primary)
                     Spacer(Modifier.width(10.dp))
                     Text(t.name.uppercase(), fontFamily = Mono, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, modifier = Modifier.weight(1f))
-                    Text("${t.rowCount} row" + (if (t.rowCount == 1L) "" else "s"), fontSize = 12.sp, color = colors.outline, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 8.dp))
+                    Text(trCount(t.rowCount.toInt(), "{0} row", "{0} rows"), fontSize = 12.sp, color = colors.outline, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 8.dp))
                     Icon(Icons.Filled.ExpandMore, if (open) "Collapse" else "Expand", Modifier.padding(start = 6.dp).rotate(chevron))
                 }
                 AnimatedVisibility(
@@ -151,15 +153,15 @@ fun SchemaScreen(app: AppState, goToEditor: () -> Unit) {
                     Column(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 10.dp)) {
                         t.columns.forEach { c -> ColumnRow(c) }
                         FlowRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            AssistChip(onClick = { addingTo = t }, label = { Text("Add row") }, leadingIcon = { Icon(Icons.Filled.Add, null, Modifier.size(16.dp)) })
-                            AssistChip(onClick = { addingColumnTo = t }, label = { Text("Add column") },
+                            AssistChip(onClick = { addingTo = t }, label = { Text(tr("Add row")) }, leadingIcon = { Icon(Icons.Filled.Add, null, Modifier.size(16.dp)) })
+                            AssistChip(onClick = { addingColumnTo = t }, label = { Text(tr("Add column")) },
                                 leadingIcon = { Icon(Icons.Filled.ViewColumn, null, Modifier.size(16.dp)) })
-                            AssistChip(onClick = { detail = t.name }, label = { Text("Data & DDL") }, leadingIcon = { Icon(Icons.Filled.Visibility, null, Modifier.size(16.dp)) })
+                            AssistChip(onClick = { detail = t.name }, label = { Text(tr("Data & DDL")) }, leadingIcon = { Icon(Icons.Filled.Visibility, null, Modifier.size(16.dp)) })
                             AssistChip(onClick = {
                                 app.insertText("\nSELECT * FROM ${t.name.lowercase()};\n")
                                 goToEditor()
-                            }, label = { Text("SELECT *") }, leadingIcon = { Icon(Icons.Filled.Terminal, null, Modifier.size(16.dp)) })
-                            AssistChip(onClick = { dropping = t.name }, label = { Text("Drop") },
+                            }, label = { Text(tr("SELECT *")) }, leadingIcon = { Icon(Icons.Filled.Terminal, null, Modifier.size(16.dp)) })
+                            AssistChip(onClick = { dropping = t.name }, label = { Text(tr("Drop")) },
                                 leadingIcon = { Icon(Icons.Filled.Delete, null, Modifier.size(16.dp), tint = colors.error) })
                         }
                     }
@@ -204,10 +206,10 @@ fun SchemaScreen(app: AppState, goToEditor: () -> Unit) {
         val referencedBy = schema.tables.filter { o -> o.name != name && o.columns.any { it.fkTarget?.substringBefore('(').equals(name, ignoreCase = true) } }
         AlertDialog(
             onDismissRequest = { dropping = null },
-            title = { Text("Drop ${name.uppercase()}?") },
+            title = { Text(tr("Drop {0}?", name.uppercase())) },
             text = {
                 Column {
-                    Text("This deletes the table and all its rows. It can't be undone.")
+                    Text(tr("This deletes the table and all its rows. It can't be undone."))
                     if (referencedBy.isNotEmpty()) Text(
                         "Referenced by " + referencedBy.joinToString { it.name.uppercase() } + ", so CASCADE CONSTRAINTS is added.",
                         color = colors.error, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
@@ -222,11 +224,11 @@ fun SchemaScreen(app: AppState, goToEditor: () -> Unit) {
                     scope.launch {
                         val r = app.execute(sql)
                         val e = r?.log?.firstOrNull { it.kind == dz.kay.sqlab.engine.LogKind.ERROR }
-                        app.message = if (e != null) e.text.lines().last { it.isNotBlank() } else "Table ${name.uppercase()} dropped."
+                        app.message = if (e != null) e.text.lines().last { it.isNotBlank() } else tr("Table {0} dropped.", name.uppercase())
                     }
-                }) { Text("Drop", color = colors.error) }
+                }) { Text(tr("Drop"), color = colors.error) }
             },
-            dismissButton = { TextButton(onClick = { dropping = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { dropping = null }) { Text(tr("Cancel")) } },
         )
     }
 
@@ -244,7 +246,7 @@ fun SchemaScreen(app: AppState, goToEditor: () -> Unit) {
                         app.newScript(o.source.trimEnd() + "\n/\n")
                         source = null
                         goToEditor()
-                    }) { Text("Open in editor") }
+                    }) { Text(tr("Open in editor")) }
                 }
                 SelectionContainer {
                     Text(o.source, fontFamily = Mono, fontSize = 13.sp,
@@ -275,7 +277,7 @@ private fun ColumnRow(c: Session.ColumnInfo) {
 
 @Composable
 private fun Section(title: String) {
-    Text(title.uppercase(), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp,
+    Text(tr(title).uppercase(), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp,
         color = MaterialTheme.colorScheme.outline, modifier = Modifier.padding(top = 12.dp, bottom = 2.dp))
 }
 
@@ -311,8 +313,8 @@ private fun TableDetail(app: AppState, name: String) {
     Column(Modifier.fillMaxWidth().height(520.dp)) {
         Text(name.uppercase(), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp))
         TabRow(selectedTabIndex = tab) {
-            Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Data") })
-            Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("DDL") })
+            Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text(tr("Data")) })
+            Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text(tr("DDL")) })
         }
         when (tab) {
             0 -> data?.let { ResultGrid(it.columns, it.rows, Modifier.fillMaxSize()) }
@@ -324,4 +326,3 @@ private fun TableDetail(app: AppState, name: String) {
     }
 }
 
-private fun plural(n: Int, word: String) = "$n $word" + if (n == 1) "" else "s"

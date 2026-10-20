@@ -121,11 +121,11 @@ fun Onboarding(app: AppState) {
     Surface(Modifier.fillMaxSize(), color = colors.surface) {
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("SQLab", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = colors.primary, modifier = Modifier.padding(start = 12.dp).weight(1f))
+                Text(tr("SQLab"), fontWeight = FontWeight.Bold, fontSize = 18.sp, color = colors.primary, modifier = Modifier.padding(start = 12.dp).weight(1f))
                 // on a first launch Skip goes to the samples question instead of answering it silently
                 if (!last) TextButton(onClick = {
                     if (firstLaunch) scope.launch { pager.animateScrollToPage(pages.lastIndex) } else app.finishGuide()
-                }) { Text("Skip") }
+                }) { Text(tr("Skip")) }
             }
             HorizontalPager(pager, Modifier.weight(1f)) { i ->
                 val p = pages[i]
@@ -145,11 +145,11 @@ fun Onboarding(app: AppState) {
                         contentAlignment = Alignment.Center,
                     ) { p.art() }
                     Spacer(Modifier.height(28.dp))
-                    Text(p.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+                    Text(tr(p.title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
                     Spacer(Modifier.height(12.dp))
-                    IconText(p.body, fontSize = 15.sp, lineHeight = 22.sp, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
+                    IconText(tr(p.body), fontSize = 15.sp, lineHeight = 22.sp, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
                     // a quiet signature on the welcome page
-                    if (i == 0) Text("Designed by Abdelillah", fontSize = 12.sp, fontStyle = FontStyle.Italic, color = colors.outline,
+                    if (i == 0) Text(tr("Designed by Abdelillah"), fontSize = 12.sp, fontStyle = FontStyle.Italic, color = colors.outline,
                         modifier = Modifier.padding(top = 20.dp))
                     Spacer(Modifier.height(24.dp))
                 }
@@ -164,7 +164,7 @@ fun Onboarding(app: AppState) {
                 }
                 FilledTonalButton(onClick = {
                     if (last) app.finishGuide() else scope.launch { pager.animateScrollToPage(pager.currentPage + 1) }
-                }) { Text(if (last) "Start" else "Next") }
+                }) { Text(tr(if (last) "Start" else "Next")) }
             }
         }
     }
@@ -201,7 +201,7 @@ private fun RunArt() {
             }
         }
         Spacer(Modifier.height(8.dp))
-        IconText(if (all) "⏩ runs both queries: 2 results" else "▶ runs the query the cursor is in", fontSize = 12.sp, color = colors.primary)
+        IconText(tr(if (all) "⏩ runs both queries: 2 results" else "▶ runs the query the cursor is in"), fontSize = 12.sp, color = colors.primary)
     }
 }
 
@@ -216,7 +216,7 @@ private fun PanelArt() {
             MockPill(Icons.Filled.ReportProblem, "Problems", false)
         }
         Spacer(Modifier.height(8.dp))
-        Text("3 rows  ·  <1 ms", fontSize = 11.sp, color = colors.outline)
+        Text(tr("3 rows  ·  <1 ms"), fontSize = 11.sp, color = colors.outline)
         listOf("#  NOM        VILLE", "1  Benali     Alger", "2  Haddad     Oran", "3  Kaci       (null)").forEachIndexed { i, r ->
             Text(r, fontFamily = Mono, fontSize = 12.sp, fontWeight = if (i == 0) FontWeight.SemiBold else FontWeight.Normal,
                 modifier = Modifier.fillMaxWidth().background(if (i == 0) colors.surfaceContainerHigh else if (i % 2 == 0) colors.surfaceContainerLow else colors.surface)
@@ -233,7 +233,7 @@ private fun TableArt() {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Filled.TableChart, null, Modifier.size(16.dp), tint = colors.primary)
             Spacer(Modifier.width(6.dp))
-            Text("ETUDIANT", fontFamily = Mono, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            Text(tr("ETUDIANT"), fontFamily = Mono, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
         }
         Spacer(Modifier.height(6.dp))
         listOf(Triple(Icons.Filled.Key, "matricule", "NUMBER(6)"), Triple(null, "nom", "VARCHAR2(30)"), Triple(Icons.Filled.Link, "num_dep", "→ DEPARTEMENT"))
@@ -271,7 +271,7 @@ private fun MockButton(icon: ImageVector?, label: String, filled: Boolean, onCli
         verticalAlignment = Alignment.CenterVertically,
     ) {
         icon?.let { Icon(it, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)) }
-        Text(label, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
+        Text(tr(label), fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
     }
 }
 
@@ -285,7 +285,7 @@ private fun MockPill(icon: ImageVector, label: String, selected: Boolean) {
     ) {
         Icon(icon, null, Modifier.size(13.dp))
         Spacer(Modifier.width(3.dp))
-        Text(label, fontSize = 11.sp, maxLines = 1, softWrap = false)
+        Text(tr(label), fontSize = 11.sp, maxLines = 1, softWrap = false)
     }
 }
 
@@ -320,14 +320,14 @@ private fun ChoiceCard(selected: Boolean, title: String, badge: String?, text: S
         Column(Modifier.weight(1f)) {
             // the badge moves under the title when large fonts leave no room, instead of breaking the word
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(title, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, modifier = Modifier.align(Alignment.CenterVertically))
+                Text(tr(title), fontWeight = FontWeight.SemiBold, fontSize = 16.sp, modifier = Modifier.align(Alignment.CenterVertically))
                 badge?.let {
-                    Text(it, fontSize = 11.sp, color = colors.onPrimary, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false,
+                    Text(tr(it), fontSize = 11.sp, color = colors.onPrimary, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false,
                         modifier = Modifier.align(Alignment.CenterVertically).clip(RoundedCornerShape(50)).background(colors.primary)
                             .padding(horizontal = 8.dp, vertical = 2.dp))
                 }
             }
-            Text(text, fontSize = 13.sp, color = colors.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
+            Text(tr(text), fontSize = 13.sp, color = colors.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
         }
     }
 }

@@ -1,6 +1,7 @@
 package dz.kay.sqlab.app
 
 import androidx.compose.runtime.getValue
+import dz.kay.sqlab.ui.tr
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -223,7 +224,7 @@ class AppState(private val scope: CoroutineScope) {
             refreshLists()
             listOf("Bienvenue.sql", "TP Rappel SQL.sql").forEach { if (tabs.none { t -> t.fileName == it }) openScript(it, activate = false) }
             openDatabase(Samples.SAMPLE_DB)
-            message = "Course samples added: commandes and the revision scripts."
+            message = tr("Course samples added: commandes and the revision scripts.")
         }
     }
 
@@ -243,6 +244,7 @@ class AppState(private val scope: CoroutineScope) {
     }
 
     private fun applySettings() {
+        dz.kay.sqlab.ui.I18n.set(when (settings.language) { "fr" -> true; "en" -> false; else -> dz.kay.sqlab.platform.deviceLanguage() == "fr" })
         PlValues.defaultDateFormat = settings.dateFormat
         val st = settings
         scope.launch(db) {
@@ -277,7 +279,7 @@ class AppState(private val scope: CoroutineScope) {
 
     fun createDatabase(name: String, withSample: Boolean) {
         val clean = safeName(name)
-        if (clean.isEmpty() || clean in databases) { message = "A database called \"$clean\" already exists."; return }
+        if (clean.isEmpty() || clean in databases) { message = tr("A database called \"{0}\" already exists.", clean); return }
         scope.launch {
             withContext(db) {
                 val s = Session(BundledConnection("$dbDir/$clean.db"))
@@ -286,7 +288,7 @@ class AppState(private val scope: CoroutineScope) {
             }
             refreshLists()
             openDatabase(clean)
-            message = "Database $clean created."
+            message = tr("Database {0} created.", clean)
         }
     }
 
@@ -297,7 +299,7 @@ class AppState(private val scope: CoroutineScope) {
                 Fs.delete("$dbDir/$name.db"); Fs.delete("$dbDir/$name.db-wal"); Fs.delete("$dbDir/$name.db-shm")
             }
             refreshLists()
-            message = "Database $name deleted."
+            message = tr("Database {0} deleted.", name)
             if (currentDb == name) {
                 val next = databases.firstOrNull()
                 if (next != null) openDatabase(next)
@@ -306,7 +308,7 @@ class AppState(private val scope: CoroutineScope) {
                     withContext(db) { Session(BundledConnection("$dbDir/$EMPTY_DB.db")).conn.close() }
                     refreshLists()
                     openDatabase(EMPTY_DB)
-                    message = "Database $name deleted. It was the last one, so an empty database \"$EMPTY_DB\" is open."
+                    message = tr("Database {0} deleted. It was the last one, so an empty database \"{1}\" is open.", name, EMPTY_DB)
                 }
             }
         }
@@ -314,7 +316,7 @@ class AppState(private val scope: CoroutineScope) {
 
     fun renameDatabase(old: String, new: String) {
         val clean = safeName(new)
-        if (clean.isEmpty() || clean in databases) { message = "That name is already used."; return }
+        if (clean.isEmpty() || clean in databases) { message = tr("That name is already used."); return }
         scope.launch {
             val wasCurrent = currentDb == old
             withContext(db) {
@@ -333,7 +335,7 @@ class AppState(private val scope: CoroutineScope) {
         scope.launch {
             withContext(db) { Fs.copy("$dbDir/$name.db", "$dbDir/$copy.db") }
             refreshLists()
-            message = "Copied to $copy."
+            message = tr("Copied to {0}.", copy)
         }
     }
 
@@ -348,7 +350,7 @@ class AppState(private val scope: CoroutineScope) {
             }
             refreshLists()
             openDatabase(Samples.SAMPLE_DB)
-            message = "The sample database was restored."
+            message = tr("The sample database was restored.")
         }
     }
 
@@ -364,7 +366,7 @@ class AppState(private val scope: CoroutineScope) {
                     withContext(db) { Fs.writeBytes("$dbDir/$name.db", bytes) }
                     refreshLists()
                     openDatabase(name)
-                    message = "Database $name imported."
+                    message = tr("Database {0} imported.", name)
                 }
             }
             lower.endsWith(".json") -> importExercises(bytes.decodeToString())
@@ -375,7 +377,7 @@ class AppState(private val scope: CoroutineScope) {
                 Fs.writeText("$scriptDir/$name", bytes.decodeToString().removePrefix("﻿"))
                 refreshLists()
                 openScript(name)
-                message = "Opened $name."
+                message = tr("Opened {0}.", name)
             }
         }
     }
@@ -415,7 +417,7 @@ class AppState(private val scope: CoroutineScope) {
     fun renameScript(old: String, new: String) {
         var n = safeName(new)
         if (!n.endsWith(".sql")) n += ".sql"
-        if (n in scripts) { message = "A script called $n already exists."; return }
+        if (n in scripts) { message = tr("A script called {0} already exists.", n); return }
         tabs.firstOrNull { it.fileName == old }?.let { save(it) }
         Fs.rename("$scriptDir/$old", "$scriptDir/$n")
         val idx = tabs.indexOfFirst { it.fileName == old }
@@ -587,9 +589,8 @@ class AppState(private val scope: CoroutineScope) {
                 val out = ArrayList<Problem>()
                 for (m in ScriptSplitter.missingTerminators(text)) {
                     out += Problem(
-                        m.line, false, "Missing ; at the end of this statement",
-                        "Without it, this statement runs on into the one on line ${m.nextLine} and both fail together. " +
-                            "▶ on a single statement works without it, but ⏩ scripts and SQL*Plus need it.",
+                        m.line, false, dz.kay.sqlab.ui.tr("Missing ; at the end of this statement"),
+                        dz.kay.sqlab.ui.tr("Without it, this statement runs on into the one on line {0} and both fail together. ▶ on a single statement works without it, but ⏩ scripts and SQL*Plus need it.", m.nextLine),
                     )
                 }
                 for (u in ScriptSplitter.split(text)) {
@@ -654,10 +655,10 @@ class AppState(private val scope: CoroutineScope) {
     private fun importExercises(text: String) {
         val set = runCatching { json.decodeFromString<ExerciseExport>(text).set }.getOrNull()
             ?: runCatching { json.decodeFromString<ExerciseSet>(text) }.getOrNull()
-        if (set == null) { message = "This file isn't a SQLab exercise set."; return }
+        if (set == null) { message = tr("This file isn't a SQLab exercise set."); return }
         val fresh = set.copy(id = newId())
         saveSet(fresh)
-        message = "Exercise set \"${fresh.title}\" imported."
+        message = tr("Exercise set \"{0}\" imported.", fresh.title)
     }
 
     /** Runs the reference and the answer, compares. Only queries are allowed, so the database isn't changed. */

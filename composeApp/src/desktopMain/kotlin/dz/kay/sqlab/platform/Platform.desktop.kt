@@ -70,3 +70,5 @@ actual fun rememberFileActions(): FileActions = remember {
 /** Desktops have no Back button; Escape could map here later. */
 @Composable
 actual fun BackHandler(enabled: Boolean, onBack: () -> Unit) {}
+
+actual fun deviceLanguage(): String = java.util.Locale.getDefault().language

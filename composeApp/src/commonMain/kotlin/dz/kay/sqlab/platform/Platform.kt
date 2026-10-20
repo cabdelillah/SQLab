@@ -43,3 +43,6 @@ expect val platformName: String
 /** Runs [onBack] instead of the system Back action while [enabled]. Inner handlers win. */
 @Composable
 expect fun BackHandler(enabled: Boolean = true, onBack: () -> Unit)
+
+/** Two-letter language code of the device, like "fr" or "en". */
+expect fun deviceLanguage(): String

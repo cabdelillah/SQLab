@@ -1,6 +1,7 @@
 package dz.kay.sqlab.ui.schema
 
 import androidx.compose.foundation.background
+import dz.kay.sqlab.ui.tr
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -55,17 +56,16 @@ internal fun buildAddColumns(table: Session.TableInfo, cols: List<ColumnDraft>):
     val existing = table.columns.map { it.name.uppercase() }.toSet()
     cols.forEachIndexed { i, c ->
         val label = c.name.ifBlank { "Column ${i + 1}" }
-        identifierProblem(c.name, "column")?.let { problems += "Column ${i + 1}: $it" }
-        if (c.name.trim().uppercase() in existing) problems += "${table.name.uppercase()} already has a column called ${c.name.trim().uppercase()} (ORA-01430)."
-        if (c.size.isNotBlank() && c.size.trim().toIntOrNull() == null) problems += "$label: the size must be a number."
-        if (c.refTable != null && c.refColumn == null) problems += "$label: choose the referenced column."
+        identifierProblem(c.name, "column")?.let { problems += tr("Column {0}: {1}", i + 1, it) }
+        if (c.name.trim().uppercase() in existing) problems += tr("{0} already has a column called {1} (ORA-01430).", table.name.uppercase(), c.name.trim().uppercase())
+        if (c.size.isNotBlank() && c.size.trim().toIntOrNull() == null) problems += tr("{0}: the size must be a number.", label)
+        if (c.refTable != null && c.refColumn == null) problems += tr("{0}: choose the referenced column.", label)
         // Oracle can't fill a mandatory column for rows that are already there
         if (c.notNull && c.default.isBlank() && table.rowCount > 0)
-            problems += "$label: ${table.name.uppercase()} already has ${table.rowCount} row" + (if (table.rowCount == 1L) "" else "s") +
-                ", so a NOT NULL column needs a DEFAULT (ORA-01758)."
+            problems += tr("{0}: {1} already has {2} row(s), so a NOT NULL column needs a DEFAULT (ORA-01758).", label, table.name.uppercase(), table.rowCount)
     }
     cols.groupBy { it.name.trim().uppercase() }.filter { it.key.isNotEmpty() && it.value.size > 1 }.keys
-        .forEach { problems += "Two new columns are called $it." }
+        .forEach { problems += tr("Two new columns are called {0}.", it) }
 
     val t = table.name.lowercase()
     fun def(c: ColumnDraft): String {
@@ -113,14 +113,14 @@ fun AddColumnForm(app: AppState, table: Session.TableInfo, onClose: () -> Unit, 
                                 if (r == null) error = "No database is open." to ""
                                 else if (e != null) error = (e.text.lines().lastOrNull { it.isNotBlank() } ?: e.text) to e.hint
                                 else {
-                                    app.message = (if (cols.size == 1) "Column ${cols[0].name.trim().uppercase()} added" else "${cols.size} columns added") +
-                                        " to ${table.name.uppercase()}."
+                                    app.message = if (cols.size == 1) tr("Column {0} added to {1}.", cols[0].name.trim().uppercase(), table.name.uppercase())
+                                        else tr("{0} columns added to {1}.", cols.size, table.name.uppercase())
                                     onClose()
                                 }
                             }
                         },
                         modifier = Modifier.padding(end = 6.dp),
-                    ) { Text("Add") }
+                    ) { Text(tr("Add")) }
                 }
 
                 LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -142,7 +142,7 @@ fun AddColumnForm(app: AppState, table: Session.TableInfo, onClose: () -> Unit, 
                     }
                     item {
                         OutlinedButton(onClick = { cols.add(ColumnDraft()) }, Modifier.fillMaxWidth()) {
-                            Icon(Icons.Filled.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Another column")
+                            Icon(Icons.Filled.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(tr("Another column"))
                         }
                     }
                     if (showProblems && problems.isNotEmpty()) item {
@@ -158,17 +158,16 @@ fun AddColumnForm(app: AppState, table: Session.TableInfo, onClose: () -> Unit, 
                     }
                     item {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
-                            Text("SQL", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = colors.outline,
+                            Text(tr("SQL"), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = colors.outline,
                                 modifier = Modifier.weight(1f))
-                            androidx.compose.material3.TextButton(onClick = { onOpenInEditor(sql) }) { Text("Open in editor") }
+                            androidx.compose.material3.TextButton(onClick = { onOpenInEditor(sql) }) { Text(tr("Open in editor")) }
                         }
                         Text(
                             sql, fontFamily = Mono, fontSize = 13.sp,
                             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(colors.surfaceContainerHigh)
                                 .horizontalScroll(rememberScrollState()).padding(12.dp),
                         )
-                        Text(
-                            "Existing rows get NULL in the new column, or its DEFAULT if you set one.",
+                        Text(tr("Existing rows get NULL in the new column, or its DEFAULT if you set one."),
                             fontSize = 12.sp, color = colors.outline, modifier = Modifier.padding(top = 4.dp, bottom = 24.dp),
                         )
                     }

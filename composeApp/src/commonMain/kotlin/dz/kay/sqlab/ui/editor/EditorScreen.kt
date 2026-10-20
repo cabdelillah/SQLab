@@ -1,6 +1,8 @@
 package dz.kay.sqlab.ui.editor
 
 import dz.kay.sqlab.ui.common.IconText
+import dz.kay.sqlab.ui.trCount
+import dz.kay.sqlab.ui.tr
 import dz.kay.sqlab.engine.Lexer
 import dz.kay.sqlab.engine.ScriptSplitter
 import dz.kay.sqlab.ui.common.HintCard
@@ -258,8 +260,8 @@ fun EditorScreen(app: AppState, files: FileActions) {
         if (tab == null) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("No script open", style = MaterialTheme.typography.titleMedium)
-                    FilledTonalButton(onClick = { app.newScript() }) { Text("New script") }
+                    Text(tr("No script open"), style = MaterialTheme.typography.titleMedium)
+                    FilledTonalButton(onClick = { app.newScript() }) { Text(tr("New script")) }
                 }
             }
             return@Column
@@ -269,17 +271,17 @@ fun EditorScreen(app: AppState, files: FileActions) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (app.running) {
                 FilledTonalButton(onClick = { app.cancelRun() }, Modifier.padding(4.dp)) {
-                    Icon(Icons.Filled.Stop, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Stop")
+                    Icon(Icons.Filled.Stop, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(tr("Stop"))
                 }
             } else {
                 // ▶ one statement, ⏩ the whole script: both labelled so the difference is visible
                 // Settings decides which one is the big button; both are always there
                 val compact = androidx.compose.foundation.layout.PaddingValues(start = 10.dp, end = 14.dp)
                 val one: @Composable RowScope.() -> Unit = {
-                    Icon(Icons.Filled.PlayArrow, null, Modifier.size(18.dp)); Spacer(Modifier.width(2.dp)); Text("Run", maxLines = 1)
+                    Icon(Icons.Filled.PlayArrow, null, Modifier.size(18.dp)); Spacer(Modifier.width(2.dp)); Text(tr("Run"), maxLines = 1)
                 }
                 val all: @Composable RowScope.() -> Unit = {
-                    Icon(Icons.Filled.FastForward, null, Modifier.size(18.dp)); Spacer(Modifier.width(2.dp)); Text("Run all", maxLines = 1)
+                    Icon(Icons.Filled.FastForward, null, Modifier.size(18.dp)); Spacer(Modifier.width(2.dp)); Text(tr("Run all"), maxLines = 1)
                 }
                 val scriptFirst = settings.mainRun == "script"
                 FilledTonalButton(onClick = { run(whole = scriptFirst) }, Modifier.padding(start = 4.dp, end = 4.dp), contentPadding = compact,
@@ -293,32 +295,32 @@ fun EditorScreen(app: AppState, files: FileActions) {
             Box {
                 IconButton(onClick = { menu = true }, Modifier.size(40.dp)) { Icon(Icons.Filled.MoreVert, "More") }
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text("Explain query") }, leadingIcon = { Icon(Icons.Filled.Insights, null) }, onClick = {
+                    DropdownMenuItem(text = { Text(tr("Explain query")) }, leadingIcon = { Icon(Icons.Filled.Insights, null) }, onClick = {
                         menu = false; explainAt = tab.value.selection.start
                     })
-                    DropdownMenuItem(text = { Text("Snippets") }, leadingIcon = { Icon(Icons.Filled.Code, null) }, onClick = {
+                    DropdownMenuItem(text = { Text(tr("Snippets")) }, leadingIcon = { Icon(Icons.Filled.Code, null) }, onClick = {
                         menu = false; showSnippets = true
                     })
-                    DropdownMenuItem(text = { Text("Format code") }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.FormatAlignLeft, null) }, onClick = {
+                    DropdownMenuItem(text = { Text(tr("Format code")) }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.FormatAlignLeft, null) }, onClick = {
                         menu = false
                         val formatted = SqlFormatter.format(tab.value.text)
                         tab.edit(TextFieldValue(formatted, TextRange(tab.value.selection.start.coerceAtMost(formatted.length))))
                         app.onEdited(tab)
                     })
-                    DropdownMenuItem(text = { Text("Rename script") }, onClick = { menu = false; renaming = true })
-                    DropdownMenuItem(text = { Text("Share script") }, leadingIcon = { Icon(Icons.Filled.Share, null) }, onClick = {
+                    DropdownMenuItem(text = { Text(tr("Rename script")) }, onClick = { menu = false; renaming = true })
+                    DropdownMenuItem(text = { Text(tr("Share script")) }, leadingIcon = { Icon(Icons.Filled.Share, null) }, onClick = {
                         menu = false
                         app.save(tab)
                         files.share(tab.fileName, tab.value.text.encodeToByteArray(), "application/sql")
                     })
-                    DropdownMenuItem(text = { Text("Copy all") }, leadingIcon = { Icon(Icons.Filled.ContentCopy, null) }, onClick = {
-                        menu = false; files.copyText(tab.value.text); app.message = "Script copied."
+                    DropdownMenuItem(text = { Text(tr("Copy all")) }, leadingIcon = { Icon(Icons.Filled.ContentCopy, null) }, onClick = {
+                        menu = false; files.copyText(tab.value.text); app.message = tr("Script copied.")
                     })
-                    DropdownMenuItem(text = { Text("Open file…") }, onClick = {
+                    DropdownMenuItem(text = { Text(tr("Open file…")) }, onClick = {
                         menu = false
                         files.pick { f -> if (f != null) app.importFile(f.name, f.bytes) }
                     })
-                    DropdownMenuItem(text = { Text("Close tab") }, onClick = { menu = false; app.closeTab(app.activeTab) })
+                    DropdownMenuItem(text = { Text(tr("Close tab")) }, onClick = { menu = false; app.closeTab(app.activeTab) })
                 }
             }
         }
@@ -341,16 +343,16 @@ fun EditorScreen(app: AppState, files: FileActions) {
                 Box(Modifier.size(8.dp).clip(RoundedCornerShape(4.dp)).background(warn))
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
-                    Text("Uncommitted changes", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Kept only after COMMIT. ROLLBACK undoes them.", fontSize = 11.sp, color = colors.onSurfaceVariant)
+                    Text(tr("Uncommitted changes"), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text(tr("Kept only after COMMIT. ROLLBACK undoes them."), fontSize = 11.sp, color = colors.onSurfaceVariant)
                 }
-                TextButton(onClick = { app.endTransaction(commit = false) }) { Text("Rollback", color = colors.error) }
-                TextButton(onClick = { app.endTransaction(commit = true) }) { Text("Commit") }
+                TextButton(onClick = { app.endTransaction(commit = false) }) { Text(tr("Rollback"), color = colors.error) }
+                TextButton(onClick = { app.endTransaction(commit = true) }) { Text(tr("Commit")) }
             }
         }
         if (!imeVisible) HintCard(
             app, HintIds.EDITOR_RUN,
-            "▶ Run runs only the statement under the cursor. ⏩ Run all runs the whole script, one result per query.",
+            tr("▶ Run runs only the statement under the cursor. ⏩ Run all runs the whole script, one result per query."),
             Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
         )
 
@@ -371,7 +373,7 @@ fun EditorScreen(app: AppState, files: FileActions) {
                         var idx = t.indexOf(findText, tab.value.selection.end, ignoreCase = true)
                         if (idx < 0) idx = t.indexOf(findText, 0, ignoreCase = true)
                         if (idx >= 0) tab.value = tab.value.copy(selection = TextRange(idx, idx + findText.length))
-                    }) { Text("Next") }
+                    }) { Text(tr("Next")) }
                     IconButton(onClick = { showFind = false; findText = "" }) { Icon(Icons.Filled.Close, "Close find") }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -384,13 +386,13 @@ fun EditorScreen(app: AppState, files: FileActions) {
                             tab.edit(TextFieldValue(v.text.replaceRange(s, s + selected.length, replaceText), TextRange(s + replaceText.length)))
                             app.onEdited(tab)
                         }
-                    }) { Text("Replace") }
+                    }) { Text(tr("Replace")) }
                     TextButton(onClick = {
                         if (findText.isEmpty()) return@TextButton
                         val nt = tab.value.text.replace(findText, replaceText, ignoreCase = true)
                         tab.edit(TextFieldValue(nt, TextRange(0)))
                         app.onEdited(tab)
-                    }) { Text("All") }
+                    }) { Text(tr("All")) }
                 }
             }
         }
@@ -460,7 +462,7 @@ fun EditorScreen(app: AppState, files: FileActions) {
 
     if (showSnippets) {
         ModalBottomSheet(onDismissRequest = { showSnippets = false }) {
-            Text("Snippets", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+            Text(tr("Snippets"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
             LazyColumn(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
                 items(Snippets.all) { sn ->
                     ListItem(
@@ -480,10 +482,10 @@ fun EditorScreen(app: AppState, files: FileActions) {
         var name by remember { mutableStateOf(tab?.title ?: "") }
         AlertDialog(
             onDismissRequest = { renaming = false },
-            title = { Text("Rename script") },
+            title = { Text(tr("Rename script")) },
             text = { OutlinedTextField(name, { name = it }, singleLine = true) },
-            confirmButton = { TextButton(onClick = { renaming = false; tab?.let { app.renameScript(it.fileName, name) } }) { Text("Rename") } },
-            dismissButton = { TextButton(onClick = { renaming = false }) { Text("Cancel") } },
+            confirmButton = { TextButton(onClick = { renaming = false; tab?.let { app.renameScript(it.fileName, name) } }) { Text(tr("Rename")) } },
+            dismissButton = { TextButton(onClick = { renaming = false }) { Text(tr("Cancel")) } },
         )
     }
 }
@@ -492,7 +494,7 @@ fun EditorScreen(app: AppState, files: FileActions) {
 private fun SmallField(value: String, onChange: (String) -> Unit, hint: String, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
     Box(modifier.clip(RoundedCornerShape(8.dp)).background(colors.surface).padding(horizontal = 10.dp, vertical = 8.dp)) {
-        if (value.isEmpty()) Text(hint, fontSize = 14.sp, color = colors.outline)
+        if (value.isEmpty()) Text(tr(hint), fontSize = 14.sp, color = colors.outline)
         BasicTextField(value, onChange, singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.onSurface, fontFamily = Mono),
             cursorBrush = androidx.compose.ui.graphics.SolidColor(colors.primary), modifier = Modifier.fillMaxWidth())
     }
@@ -598,7 +600,7 @@ private fun BottomPanel(
             Panel.RESULTS -> {
                 val grids = r?.grids.orEmpty()
                 if (grids.isEmpty()) {
-                    Hint("Run a query (▶) to see its rows here.")
+                    Hint(tr("Run a query (▶) to see its rows here."))
                 } else {
                     val g = grids[tab.selectedGrid.coerceIn(0, grids.size - 1)]
                     // each run's rows rise in, so a re-run that returns the same rows still shows it ran
@@ -624,28 +626,28 @@ private fun BottomPanel(
                         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             // the count runs up as the rows arrive
                             val n = (g.totalRows * appear.value).roundToInt()
-                            val rowsText = if (g.totalRows > g.rows.size) "first ${g.rows.size} of ${g.totalRows} rows"
-                                else if (n == 0 && g.totalRows > 0) "…" else "$n row" + (if (g.totalRows == 1) "" else "s")
+                            val rowsText = if (g.totalRows > g.rows.size) tr("first {0} of {1} rows", g.rows.size, g.totalRows)
+                                else if (n == 0 && g.totalRows > 0) "…" else tr(if (g.totalRows == 1) "{0} row" else "{0} rows", n)
                             Text(rowsText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.onSurface)
-                            val which = if (grids.size > 1) "  ·  result ${tab.selectedGrid.coerceIn(0, grids.size - 1) + 1} of ${grids.size}" else ""
-                            Text("$which  ·  ${if (g.millis < 1) "<1" else g.millis} ms  ·  line ${g.line}", fontSize = 12.sp, color = colors.outline,
+                            val which = if (grids.size > 1) tr("  ·  result {0} of {1}", tab.selectedGrid.coerceIn(0, grids.size - 1) + 1, grids.size) else ""
+                            Text(which + tr("  ·  {0} ms  ·  line {1}", if (g.millis < 1) "<1" else g.millis, g.line), fontSize = 12.sp, color = colors.outline,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                             TextButton(onClick = { onExplainLine(g.line) }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)) {
-                                Icon(Icons.Filled.Insights, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Explain", fontSize = 13.sp)
+                                Icon(Icons.Filled.Insights, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text(tr("Explain"), fontSize = 13.sp)
                             }
-                            IconButton(onClick = { files.copyText(toCsv(g.columns, g.rows)); app.message = "Copied as CSV." }, Modifier.size(36.dp)) {
+                            IconButton(onClick = { files.copyText(toCsv(g.columns, g.rows)); app.message = tr("Copied as CSV.") }, Modifier.size(36.dp)) {
                                 Icon(Icons.Filled.ContentCopy, "Copy as CSV", Modifier.size(18.dp), tint = colors.onSurfaceVariant)
                             }
                             IconButton(onClick = { files.share("result.csv", toCsv(g.columns, g.rows).encodeToByteArray(), "text/csv") }, Modifier.size(36.dp)) {
                                 Icon(Icons.Filled.Share, "Share as CSV", Modifier.size(18.dp), tint = colors.onSurfaceVariant)
                             }
                         }
-                        HintCard(app, HintIds.RESULTS_GRID, "Tap a cell to see all of it. Long-press a row to copy it. Drag the bar above to resize.",
+                        HintCard(app, HintIds.RESULTS_GRID, tr("Tap a cell to see all of it. Long-press a row to copy it. Drag the bar above to resize."),
                             Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
                         ResultGrid(
                             g.columns, g.rows, Modifier.fillMaxSize(), fontSize = (app.settings.fontSize - 1).coerceAtLeast(11),
-                            onLongPressRow = { row -> files.copyText(row.joinToString("\t") { dz.kay.sqlab.engine.OraValues.display(it) }); app.message = "Row copied." },
-                            onCopy = { files.copyText(it); app.message = "Value copied." },
+                            onLongPressRow = { row -> files.copyText(row.joinToString("\t") { dz.kay.sqlab.engine.OraValues.display(it) }); app.message = tr("Row copied.") },
+                            onCopy = { files.copyText(it); app.message = tr("Value copied.") },
                             entryKey = if (tab.recent(tab.resultAt, 2000)) r to tab.selectedGrid else null,
                             entryDelayMs = entryDelay,
                         )
@@ -654,7 +656,7 @@ private fun BottomPanel(
             }
             Panel.OUTPUT -> {
                 val log = r?.log.orEmpty()
-                if (log.isEmpty()) Hint("Messages, errors and DBMS_OUTPUT appear here, like SQL Developer's Script Output.")
+                if (log.isEmpty()) Hint(tr("Messages, errors and DBMS_OUTPUT appear here, like SQL Developer's Script Output."))
                 else Column(Modifier.fillMaxSize()) {
                     val errors = log.count { it.kind == LogKind.ERROR }
                     Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -665,7 +667,7 @@ private fun BottomPanel(
                         )
                         IconButton(onClick = {
                             files.copyText(log.joinToString("\n") { l -> l.text + if (l.hint.isNotEmpty()) "\n  " + l.hint else "" })
-                            app.message = "Output copied."
+                            app.message = tr("Output copied.")
                         }, Modifier.size(36.dp)) {
                             Icon(Icons.Filled.ContentCopy, "Copy output", Modifier.size(18.dp), tint = colors.onSurfaceVariant)
                         }
@@ -678,7 +680,7 @@ private fun BottomPanel(
                 }
             }
             Panel.PROBLEMS -> {
-                if (tab.problems.isEmpty()) Hint("No problems found. SQLab checks your code against Oracle rules as you type.")
+                if (tab.problems.isEmpty()) Hint(tr("No problems found. SQLab checks your code against Oracle rules as you type."))
                 else LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(8.dp)) {
                     items(tab.problems) { p ->
                         val tint = if (p.error) colors.error else LocalEditorColors.current.warningMark
@@ -696,10 +698,10 @@ private fun BottomPanel(
             }
             Panel.HISTORY -> {
                 val past = app.history.filter { it.database == app.currentDb }
-                if (past.isEmpty()) Hint("Statements you run are kept here. Tap one to put it back in the editor.")
+                if (past.isEmpty()) Hint(tr("Statements you run are kept here. Tap one to put it back in the editor."))
                 else LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(8.dp)) {
                     item {
-                        Text("Tap to insert · long-press to copy", fontSize = 12.sp, color = colors.outline,
+                        Text(tr("Tap to insert · long-press to copy"), fontSize = 12.sp, color = colors.outline,
                             modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
                     }
                     items(past) { h ->
@@ -708,7 +710,7 @@ private fun BottomPanel(
                                 .background(colors.surfaceContainerLow)
                                 .combinedClickable(
                                     onClick = { app.insertText("\n" + h.sql + (if (h.sql.trimEnd().endsWith(";") || h.sql.trimEnd().endsWith("/")) "" else ";") + "\n") },
-                                    onLongClick = { files.copyText(h.sql); app.message = "Copied." },
+                                    onLongClick = { files.copyText(h.sql); app.message = tr("Copied.") },
                                 ).padding(horizontal = 10.dp, vertical = 8.dp),
                         ) {
                             Box(Modifier.padding(top = 6.dp).size(8.dp).clip(RoundedCornerShape(4.dp)).background(if (h.ok) colors.primary else colors.error))
@@ -738,7 +740,7 @@ private fun PanelPill(p: Panel, selected: Boolean, count: Int, alert: Boolean, o
     ) {
         Icon(p.icon, null, Modifier.size(16.dp), tint = fg)
         Spacer(Modifier.width(5.dp))
-        Text(p.label, fontSize = 13.sp, maxLines = 1, color = fg, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+        Text(tr(p.label), fontSize = 13.sp, maxLines = 1, color = fg, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
         if (count > 0) {
             Spacer(Modifier.width(5.dp))
             Text(
@@ -822,7 +824,7 @@ private fun LineChip(line: Int) {
 @Composable
 private fun Hint(text: String) {
     Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-        IconText(text, color = MaterialTheme.colorScheme.outline, fontSize = 14.sp)
+        IconText(tr(text), color = MaterialTheme.colorScheme.outline, fontSize = 14.sp)
     }
 }
 

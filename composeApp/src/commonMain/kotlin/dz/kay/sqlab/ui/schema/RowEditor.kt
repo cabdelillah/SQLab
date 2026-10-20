@@ -1,6 +1,7 @@
 package dz.kay.sqlab.ui.schema
 
 import androidx.compose.foundation.background
+import dz.kay.sqlab.ui.tr
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -141,7 +142,7 @@ fun RowEditor(app: AppState, table: Session.TableInfo, onClose: () -> Unit) {
             val e = r?.log?.firstOrNull { it.kind == LogKind.ERROR }
             if (e != null) { error = (e.text.lines().lastOrNull { it.isNotBlank() } ?: e.text) to e.hint; return@launch }
             error = null; showProblems = false; added++
-            app.message = "Row added to ${table.name.uppercase()}."
+            app.message = tr("Row added to {0}.", table.name.uppercase())
             if (keepOpen) values.clear() else onClose()
         }
     }
@@ -152,13 +153,13 @@ fun RowEditor(app: AppState, table: Session.TableInfo, onClose: () -> Unit) {
                 Row(Modifier.fillMaxWidth().background(colors.surfaceContainer).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onClose) { Icon(Icons.Filled.Close, "Close") }
                     Column(Modifier.weight(1f)) {
-                        Text("Add row", style = MaterialTheme.typography.titleMedium)
+                        Text(tr("Add row"), style = MaterialTheme.typography.titleMedium)
                         Text(table.name.uppercase() + if (added > 0) " · $added added" else "", fontSize = 12.sp, color = colors.outline, fontFamily = Mono)
                     }
-                    FilledTonalButton(onClick = { submit(false) }, enabled = !busy, modifier = Modifier.padding(end = 6.dp)) { Text("Insert") }
+                    FilledTonalButton(onClick = { submit(false) }, enabled = !busy, modifier = Modifier.padding(end = 6.dp)) { Text(tr("Insert")) }
                 }
                 LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    item { Text("Leave a field empty for NULL.", fontSize = 12.sp, color = colors.outline) }
+                    item { Text(tr("Leave a field empty for NULL."), fontSize = 12.sp, color = colors.outline) }
                     items(cols, key = { it.name }) { c ->
                         val kind = kindOf(c.type)
                         val v = values[c.name].orEmpty()
@@ -167,7 +168,7 @@ fun RowEditor(app: AppState, table: Session.TableInfo, onClose: () -> Unit) {
                             OutlinedTextField(
                                 if (seqOn) "$sequence.NEXTVAL" else v, { values[c.name] = it }, Modifier.fillMaxWidth(), singleLine = true,
                                 enabled = !seqOn,
-                                placeholder = if (c == identity) ({ Text("auto", fontFamily = Mono) }) else null,
+                                placeholder = if (c == identity) ({ Text(tr("auto"), fontFamily = Mono) }) else null,
                                 label = {
                                     Text(c.name.lowercase() + if (c.notNull || c.pk) " *" else "", fontFamily = Mono)
                                 },
@@ -197,7 +198,7 @@ fun RowEditor(app: AppState, table: Session.TableInfo, onClose: () -> Unit) {
                             if (c == singlePk && sequence != null) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     FilterChip(selected = useSequence, onClick = { useSequence = !useSequence },
-                                        label = { Text("Use ${sequence.uppercase()}.NEXTVAL", fontSize = 12.sp) })
+                                        label = { Text(tr("Use {0}.NEXTVAL", sequence.uppercase()), fontSize = 12.sp) })
                                 }
                             }
                             choices[c.name]?.takeIf { it.isNotEmpty() }?.let { opts ->
@@ -227,10 +228,10 @@ fun RowEditor(app: AppState, table: Session.TableInfo, onClose: () -> Unit) {
                         }
                     }
                     item {
-                        OutlinedButton(onClick = { submit(true) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Insert and add another") }
+                        OutlinedButton(onClick = { submit(true) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text(tr("Insert and add another")) }
                     }
                     item {
-                        Text("SQL", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = colors.outline,
+                        Text(tr("SQL"), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = colors.outline,
                             modifier = Modifier.padding(top = 4.dp, bottom = 4.dp))
                         Text(sql, fontFamily = Mono, fontSize = 13.sp,
                             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(colors.surfaceContainerHigh)

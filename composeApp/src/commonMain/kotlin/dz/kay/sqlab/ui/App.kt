@@ -157,7 +157,7 @@ fun App() {
                                 onClick = { settingsOpen = false; screen = s; if (s != Screen.EDITOR) app.saveAll() },
                                 icon = {
                                     // Practice is experimental for now: a small Beta badge says so
-                                    BadgedBox(badge = { if (s == Screen.PRACTICE) Badge(containerColor = MaterialTheme.colorScheme.tertiary) { Text("Beta", fontSize = 9.sp, maxLines = 1, softWrap = false) } }) {
+                                    BadgedBox(badge = { if (s == Screen.PRACTICE) Badge(containerColor = MaterialTheme.colorScheme.tertiary) { Text(tr("Beta"), fontSize = 9.sp, maxLines = 1, softWrap = false) } }) {
                                         Icon(when (s) {
                                             Screen.EDITOR -> Icons.Filled.Code
                                             Screen.SCHEMA -> Icons.Filled.TableChart
@@ -167,7 +167,7 @@ fun App() {
                                         }, null)
                                     }
                                 },
-                                label = { Text(s.label) },
+                                label = { Text(tr(s.label)) },
                             )
                         }
                     }
@@ -226,7 +226,7 @@ private fun TopBar(app: AppState, settingsOpen: Boolean, onSettings: () -> Unit)
             if (settingsOpen) {
                 IconButton(onClick = onSettings) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
             } else {
-                Text("SQLab", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = colors.primary, modifier = Modifier.padding(start = 8.dp))
+                Text(tr("SQLab"), fontWeight = FontWeight.Bold, fontSize = 18.sp, color = colors.primary, modifier = Modifier.padding(start = 8.dp))
             }
             Spacer(Modifier.width(12.dp))
             Box {

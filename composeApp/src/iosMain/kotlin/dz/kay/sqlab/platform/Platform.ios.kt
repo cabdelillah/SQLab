@@ -129,3 +129,6 @@ actual fun rememberFileActions(): FileActions = remember {
 /** iPhones have no Back button; screens use their own close buttons. */
 @Composable
 actual fun BackHandler(enabled: Boolean, onBack: () -> Unit) {}
+
+actual fun deviceLanguage(): String =
+    (platform.Foundation.NSLocale.preferredLanguages.firstOrNull() as? String)?.substringBefore('-') ?: "en"

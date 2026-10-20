@@ -1,6 +1,7 @@
 package dz.kay.sqlab.ui.common
 
 import androidx.compose.animation.AnimatedVisibility
+import dz.kay.sqlab.ui.tr
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -53,7 +54,7 @@ fun HintCard(app: AppState, id: String, text: String, modifier: Modifier = Modif
         ) {
             Icon(Icons.Filled.Lightbulb, null, Modifier.size(16.dp), tint = colors.tertiary)
             Spacer(Modifier.width(8.dp))
-            IconText(text, Modifier.weight(1f).padding(vertical = 6.dp), fontSize = 13.sp, color = colors.onSurfaceVariant)
+            IconText(tr(text), Modifier.weight(1f).padding(vertical = 6.dp), fontSize = 13.sp, color = colors.onSurfaceVariant)
             IconButton(onClick = { app.dismissHint(id) }, Modifier.size(36.dp)) {
                 Icon(Icons.Filled.Close, "Hide this tip", Modifier.size(16.dp), tint = colors.outline)
             }

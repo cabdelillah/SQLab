@@ -192,8 +192,10 @@ class OracleChecks(
                             val typo = aliasBefore?.let { a -> listOf("NATURAL", "INNER", "LEFT", "RIGHT", "CROSS")
                                 .firstOrNull { kw -> distance(a.upper, kw) in 1..2 } }
                             val hint = if (typo != null)
-                                "\"${aliasBefore.text}\" was read as an alias for ${tableBefore?.uppercase() ?: "the table"}, so this is a plain JOIN with no ON. Did you mean $typo JOIN?"
-                            else "A JOIN needs a condition: add ON table1.col = table2.col (or USING (col)), or write NATURAL JOIN to match the columns with the same name."
+                                Lang.m("\"${aliasBefore.text}\" was read as an alias for ${tableBefore?.uppercase() ?: "the table"}, so this is a plain JOIN with no ON. Did you mean $typo JOIN?",
+                                    "\"${aliasBefore.text}\" a été lu comme un alias de ${tableBefore?.uppercase() ?: "la table"} : c'est donc un JOIN simple sans ON. Vouliez-vous écrire $typo JOIN ?")
+                            else Lang.m("A JOIN needs a condition: add ON table1.col = table2.col (or USING (col)), or write NATURAL JOIN to match the columns with the same name.",
+                                "Un JOIN a besoin d'une condition : ajoutez ON table1.col = table2.col (ou USING (col)), ou écrivez NATURAL JOIN pour relier les colonnes de même nom.")
                             err(joinTok, OraException(905, "missing keyword", hint))
                         }
                         if (natural && right != null && leftTables.isNotEmpty()) {
@@ -205,9 +207,11 @@ class OracleChecks(
                                         bc.any { it in leftCols } && bc.any { it in rightCols } } == true
                                 }
                                 val left = leftTables.joinToString(" + ") { it.uppercase() }
-                                warn(joinTok, "$left and ${right.uppercase()} have no column in common, so this NATURAL JOIN pairs every row " +
-                                    "with every row (a cartesian product) instead of matching them." +
-                                    (bridge?.let { b -> " Join through ${b.uppercase()} first: NATURAL JOIN ${b.lowercase()} NATURAL JOIN ${right.lowercase()}." } ?: ""))
+                                warn(joinTok, Lang.m(
+                                    "$left and ${right.uppercase()} have no column in common, so this NATURAL JOIN pairs every row with every row (a cartesian product) instead of matching them." +
+                                        (bridge?.let { b -> " Join through ${b.uppercase()} first: NATURAL JOIN ${b.lowercase()} NATURAL JOIN ${right.lowercase()}." } ?: ""),
+                                    "$left et ${right.uppercase()} n'ont aucune colonne commune : ce NATURAL JOIN associe chaque ligne à chaque ligne (produit cartésien) au lieu de les relier." +
+                                        (bridge?.let { b -> " Passez d'abord par ${b.uppercase()} : NATURAL JOIN ${b.lowercase()} NATURAL JOIN ${right.lowercase()}." } ?: "")))
                             }
                         }
                         lastTable = right; addLeft()

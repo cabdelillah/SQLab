@@ -1,6 +1,7 @@
 package dz.kay.sqlab.ui.models
 
 import androidx.compose.animation.AnimatedContent
+import dz.kay.sqlab.ui.tr
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -121,7 +122,7 @@ fun ModelsScreen(app: AppState, files: FileActions) {
                 Spacer(Modifier.weight(1f))
                 DatabasePicker(app.databases, dbName) { dbName = it }
             }
-            Text(kind.full, fontSize = 12.sp, color = colors.outline, modifier = Modifier.padding(top = 6.dp))
+            Text(tr(kind.full), fontSize = 12.sp, color = colors.outline, modifier = Modifier.padding(top = 6.dp))
         }
         HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.6f))
 
@@ -134,7 +135,7 @@ fun ModelsScreen(app: AppState, files: FileActions) {
             t.isEmpty() -> Empty("$dbName has no tables yet. Create some in Schema → New table, then come back.")
             else -> AnimatedContent(kind, transitionSpec = { fadeIn(tween(180)).togetherWith(fadeOut(tween(120))) }, label = "model") { k ->
                 when (k) {
-                    ModelKind.MLD -> MldView(t) { files.copyText(it); app.message = "MLD copied." }
+                    ModelKind.MLD -> MldView(t) { files.copyText(it); app.message = tr("MLD copied.") }
                     ModelKind.MCD -> McdView(app, dbName!!, t)
                     ModelKind.NF -> NormalizeView(app, files, t)
                 }
@@ -172,7 +173,7 @@ private fun DatabasePicker(databases: List<String>, selected: String?, onPick: (
 @Composable
 private fun Empty(text: String) {
     Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-        Text(text, color = MaterialTheme.colorScheme.outline, textAlign = TextAlign.Center)
+        Text(tr(text), color = MaterialTheme.colorScheme.outline, textAlign = TextAlign.Center)
     }
 }
 
@@ -185,9 +186,9 @@ private fun MldView(tables: List<Session.TableInfo>, onCopy: (String) -> Unit) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Underlined: primary key  ·  #: foreign key", fontSize = 12.sp, color = colors.outline, modifier = Modifier.weight(1f))
+                Text(tr("Underlined: primary key  ·  #: foreign key"), fontSize = 12.sp, color = colors.outline, modifier = Modifier.weight(1f))
                 TextButton(onClick = { onCopy(Merise.mldText(mld)) }) {
-                    Icon(Icons.Filled.ContentCopy, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text("Copy")
+                    Icon(Icons.Filled.ContentCopy, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text(tr("Copy"))
                 }
             }
         }
@@ -345,8 +346,7 @@ private fun McdView(app: AppState, dbName: String, tables: List<Session.TableInf
 
         // overlay: legend and fit button
         Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Bottom) {
-            Text(
-                "Tap an association to name it. Minimums on the n side can't be read from the tables: shown as 0,n.",
+            Text(tr("Tap an association to name it. Minimums on the n side can't be read from the tables: shown as 0,n."),
                 fontSize = 11.sp, color = colors.outline, modifier = Modifier.weight(1f).clip(RoundedCornerShape(8.dp))
                     .background(colors.surface.copy(alpha = 0.9f)).padding(8.dp),
             )
@@ -358,13 +358,13 @@ private fun McdView(app: AppState, dbName: String, tables: List<Session.TableInf
         var text by remember(a.id) { mutableStateOf(names[a.id] ?: "") }
         AlertDialog(
             onDismissRequest = { renaming = null },
-            title = { Text("Name the association") },
+            title = { Text(tr("Name the association")) },
             text = {
                 Column {
                     Text(a.legs.joinToString("  ·  ") { "${it.entity.uppercase()} (${it.cardinality})" }, fontFamily = Mono, fontSize = 12.sp,
                         color = colors.onSurfaceVariant, modifier = Modifier.padding(bottom = 8.dp))
                     OutlinedTextField(text, { text = it }, singleLine = true, placeholder = { Text(a.defaultName) },
-                        label = { Text("Usually a verb: passer, contenir…") })
+                        label = { Text(tr("Usually a verb: passer, contenir…")) })
                 }
             },
             confirmButton = {
@@ -372,9 +372,9 @@ private fun McdView(app: AppState, dbName: String, tables: List<Session.TableInf
                     app.renameAssociation(dbName, a.id, text)
                     names = app.associationNames(dbName)
                     renaming = null
-                }) { Text("Save") }
+                }) { Text(tr("Save")) }
             },
-            dismissButton = { TextButton(onClick = { renaming = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { renaming = null }) { Text(tr("Cancel")) } },
         )
     }
 }

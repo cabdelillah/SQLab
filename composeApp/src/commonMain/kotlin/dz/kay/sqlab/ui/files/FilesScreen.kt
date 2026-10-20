@@ -1,6 +1,7 @@
 package dz.kay.sqlab.ui.files
 
 import dz.kay.sqlab.ui.common.HintCard
+import dz.kay.sqlab.ui.tr
 import dz.kay.sqlab.ui.common.HintIds
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -74,13 +75,13 @@ fun FilesScreen(app: AppState, files: FileActions, goToSchema: () -> Unit = {}, 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         item {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 8.dp)) {
-                FilledTonalButton(onClick = { dialog = Dialog.NewDb }) { Icon(Icons.Filled.Add, null); Spacer(Modifier.width(6.dp)); Text("Database") }
-                FilledTonalButton(onClick = { app.newScript(); goToEditor() }) { Icon(Icons.Filled.Add, null); Spacer(Modifier.width(6.dp)); Text("Script") }
+                FilledTonalButton(onClick = { dialog = Dialog.NewDb }) { Icon(Icons.Filled.Add, null); Spacer(Modifier.width(6.dp)); Text(tr("Database")) }
+                FilledTonalButton(onClick = { app.newScript(); goToEditor() }) { Icon(Icons.Filled.Add, null); Spacer(Modifier.width(6.dp)); Text(tr("Script")) }
                 OutlinedButton(onClick = { files.pick { f -> if (f != null) app.importFile(f.name, f.bytes) } }) {
-                    Icon(Icons.Filled.FileOpen, null); Spacer(Modifier.width(6.dp)); Text("Open")
+                    Icon(Icons.Filled.FileOpen, null); Spacer(Modifier.width(6.dp)); Text(tr("Open"))
                 }
             }
-            HintCard(app, HintIds.FILES_OPEN, "Open accepts .sql scripts, .db databases and .json exercise sets. Use ⋮ on a file to share it.")
+            HintCard(app, HintIds.FILES_OPEN, tr("Open accepts .sql scripts, .db databases and .json exercise sets. Use ⋮ on a file to share it."))
         }
         item { Header("Databases") }
         items(app.databases, key = { "db:$it" }) { name ->
@@ -88,20 +89,20 @@ fun FilesScreen(app: AppState, files: FileActions, goToSchema: () -> Unit = {}, 
             var menu by remember { mutableStateOf(false) }
             ListItem(
                 headlineContent = { Text(name, fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal) },
-                supportingContent = { if (current) Text("Open now", color = colors.primary, fontSize = 12.sp) },
+                supportingContent = { if (current) Text(tr("Open now"), color = colors.primary, fontSize = 12.sp) },
                 leadingContent = { Icon(if (current) Icons.Filled.CheckCircle else Icons.Filled.Storage, null, tint = if (current) colors.primary else colors.onSurfaceVariant) },
                 trailingContent = {
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "Actions for $name") }
                         DropdownMenu(menu, { menu = false }) {
-                            DropdownMenuItem(text = { Text("Open") }, onClick = { menu = false; app.openDatabase(name) })
-                            DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; dialog = Dialog.RenameDb(name) })
-                            DropdownMenuItem(text = { Text("Duplicate") }, onClick = { menu = false; app.duplicateDatabase(name) })
-                            DropdownMenuItem(text = { Text("Share .db file") }, onClick = {
+                            DropdownMenuItem(text = { Text(tr("Open")) }, onClick = { menu = false; app.openDatabase(name) })
+                            DropdownMenuItem(text = { Text(tr("Rename")) }, onClick = { menu = false; dialog = Dialog.RenameDb(name) })
+                            DropdownMenuItem(text = { Text(tr("Duplicate")) }, onClick = { menu = false; app.duplicateDatabase(name) })
+                            DropdownMenuItem(text = { Text(tr("Share .db file")) }, onClick = {
                                 menu = false
                                 scope.launch { app.databaseBytes(name)?.let { files.share("$name.db", it, "application/x-sqlite3") } }
                             })
-                            DropdownMenuItem(text = { Text("Delete", color = colors.error) }, onClick = { menu = false; dialog = Dialog.DeleteDb(name) })
+                            DropdownMenuItem(text = { Text(tr("Delete"), color = colors.error) }, onClick = { menu = false; dialog = Dialog.DeleteDb(name) })
                         }
                     }
                 },
@@ -115,18 +116,18 @@ fun FilesScreen(app: AppState, files: FileActions, goToSchema: () -> Unit = {}, 
             val open = app.tabs.any { it.fileName == name }
             ListItem(
                 headlineContent = { Text(name.removeSuffix(".sql")) },
-                supportingContent = { if (open) Text("Open in a tab", fontSize = 12.sp, color = colors.primary) },
+                supportingContent = { if (open) Text(tr("Open in a tab"), fontSize = 12.sp, color = colors.primary) },
                 leadingContent = { Icon(Icons.AutoMirrored.Filled.InsertDriveFile, null) },
                 trailingContent = {
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "Actions for $name") }
                         DropdownMenu(menu, { menu = false }) {
-                            DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; dialog = Dialog.RenameScript(name) })
-                            DropdownMenuItem(text = { Text("Share") }, onClick = {
+                            DropdownMenuItem(text = { Text(tr("Rename")) }, onClick = { menu = false; dialog = Dialog.RenameScript(name) })
+                            DropdownMenuItem(text = { Text(tr("Share")) }, onClick = {
                                 menu = false
                                 files.share(name, app.scriptText(name).encodeToByteArray(), "application/sql")
                             })
-                            DropdownMenuItem(text = { Text("Delete", color = colors.error) }, onClick = { menu = false; dialog = Dialog.DeleteScript(name) })
+                            DropdownMenuItem(text = { Text(tr("Delete"), color = colors.error) }, onClick = { menu = false; dialog = Dialog.DeleteScript(name) })
                         }
                     }
                 },
@@ -137,9 +138,9 @@ fun FilesScreen(app: AppState, files: FileActions, goToSchema: () -> Unit = {}, 
         item {
             Spacer(Modifier.height(16.dp))
             if (app.courseSamplesMissing) {
-                TextButton(onClick = { app.addCourseSamples() }) { Text("Add the course samples (commandes and the revision scripts)") }
+                TextButton(onClick = { app.addCourseSamples() }) { Text(tr("Add the course samples (commandes and the revision scripts)")) }
             } else {
-                TextButton(onClick = { app.resetSampleDatabase() }) { Text("Restore the sample database \"commandes\"") }
+                TextButton(onClick = { app.resetSampleDatabase() }) { Text(tr("Restore the sample database \"commandes\"")) }
             }
         }
     }
@@ -151,12 +152,12 @@ fun FilesScreen(app: AppState, files: FileActions, goToSchema: () -> Unit = {}, 
             val taken = app.databases.any { it.equals(name.trim(), ignoreCase = true) }
             AlertDialog(
                 onDismissRequest = { dialog = null },
-                title = { Text("New database") },
+                title = { Text(tr("New database")) },
                 text = {
                     Column {
-                        OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true, isError = taken,
-                            supportingText = { if (taken) Text("That name is already used.") })
-                        Text("START WITH", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp,
+                        OutlinedTextField(name, { name = it }, label = { Text(tr("Name")) }, singleLine = true, isError = taken,
+                            supportingText = { if (taken) Text(tr("That name is already used.")) })
+                        Text(tr("START WITH"), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp,
                             color = MaterialTheme.colorScheme.outline, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
                         StartChoice(!sample, "Empty", "Design your own tables next, with a form.") { sample = false }
                         StartChoice(sample, "Sample tables", "client, article, commande, ligne_cmd with test data.") { sample = true }
@@ -167,15 +168,15 @@ fun FilesScreen(app: AppState, files: FileActions, goToSchema: () -> Unit = {}, 
                         dialog = null
                         app.createDatabase(name, sample)
                         if (!sample) { app.designerRequested = true; goToSchema() }
-                    }) { Text("Create") }
+                    }) { Text(tr("Create")) }
                 },
-                dismissButton = { TextButton(onClick = { dialog = null }) { Text("Cancel") } },
+                dismissButton = { TextButton(onClick = { dialog = null }) { Text(tr("Cancel")) } },
             )
         }
         is Dialog.RenameDb -> RenameDialog("Rename database", d.name, { dialog = null }) { app.renameDatabase(d.name, it) }
         is Dialog.RenameScript -> RenameDialog("Rename script", d.name.removeSuffix(".sql"), { dialog = null }) { app.renameScript(d.name, it) }
-        is Dialog.DeleteDb -> ConfirmDialog("Delete \"${d.name}\"?", "All its tables and data will be lost. This can't be undone.", { dialog = null }) { app.deleteDatabase(d.name) }
-        is Dialog.DeleteScript -> ConfirmDialog("Delete \"${d.name.removeSuffix(".sql")}\"?", "The script file will be removed.", { dialog = null }) { app.deleteScript(d.name) }
+        is Dialog.DeleteDb -> ConfirmDialog(tr("Delete \"{0}\"?", d.name), "All its tables and data will be lost. This can't be undone.", { dialog = null }) { app.deleteDatabase(d.name) }
+        is Dialog.DeleteScript -> ConfirmDialog(tr("Delete \"{0}\"?", d.name.removeSuffix(".sql")), "The script file will be removed.", { dialog = null }) { app.deleteScript(d.name) }
         null -> {}
     }
 }
@@ -191,10 +192,10 @@ fun RenameDialog(title: String, current: String, onDismiss: () -> Unit, onConfir
     var name by remember { mutableStateOf(current) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
+        title = { Text(tr(title)) },
         text = { OutlinedTextField(name, { name = it }, singleLine = true) },
-        confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { onDismiss(); onConfirm(name) }) { Text("Rename") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { onDismiss(); onConfirm(name) }) { Text(tr("Rename")) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel")) } },
     )
 }
 
@@ -202,10 +203,10 @@ fun RenameDialog(title: String, current: String, onDismiss: () -> Unit, onConfir
 fun ConfirmDialog(title: String, body: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = { Text(body) },
-        confirmButton = { TextButton(onClick = { onDismiss(); onConfirm() }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        title = { Text(tr(title)) },
+        text = { Text(tr(body)) },
+        confirmButton = { TextButton(onClick = { onDismiss(); onConfirm() }) { Text(tr("Delete"), color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel")) } },
     )
 }
 
@@ -220,8 +221,8 @@ private fun StartChoice(selected: Boolean, title: String, subtitle: String, onCl
     ) {
         RadioButton(selected, onClick)
         Column {
-            Text(title, fontWeight = FontWeight.SemiBold)
-            Text(subtitle, fontSize = 12.sp, color = colors.onSurfaceVariant)
+            Text(tr(title), fontWeight = FontWeight.SemiBold)
+            Text(tr(subtitle), fontSize = 12.sp, color = colors.onSurfaceVariant)
         }
     }
 }

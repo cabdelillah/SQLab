@@ -21,6 +21,8 @@ data class Settings(
     val showHints: Boolean = true,
     /** Practice is beta and hidden from the bottom bar unless turned on. */
     val showPractice: Boolean = false,
+    /** "system" (follow the device), "en" or "fr". */
+    val language: String = "system",
     /** Which run is the big button: "statement" (▶ first, the default) or "script" (⏩ first). */
     val mainRun: String = "statement",
     val dismissedHints: List<String> = emptyList(),

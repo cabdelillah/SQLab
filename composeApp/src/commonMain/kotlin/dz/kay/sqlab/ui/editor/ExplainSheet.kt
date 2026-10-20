@@ -1,6 +1,8 @@
 package dz.kay.sqlab.ui.editor
 
 import androidx.compose.animation.AnimatedVisibility
+import dz.kay.sqlab.ui.trCount
+import dz.kay.sqlab.ui.tr
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -84,8 +86,8 @@ fun ExplainSheet(app: AppState, text: String, cursor: Int, onClose: () -> Unit) 
                 Row(Modifier.fillMaxWidth().background(colors.surfaceContainer).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onClose) { Icon(Icons.Filled.Close, "Close") }
                     Column(Modifier.weight(1f)) {
-                        Text("Explain query", style = MaterialTheme.typography.titleMedium)
-                        Text("How Oracle evaluates it, clause by clause", fontSize = 12.sp, color = colors.outline)
+                        Text(tr("Explain query"), style = MaterialTheme.typography.titleMedium)
+                        Text(tr("How Oracle evaluates it, clause by clause"), fontSize = 12.sp, color = colors.outline)
                     }
                 }
                 val r = result
@@ -101,7 +103,7 @@ fun ExplainSheet(app: AppState, text: String, cursor: Int, onClose: () -> Unit) 
                                 Text(query.trim(), fontFamily = Mono, fontSize = 13.sp,
                                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(colors.surfaceContainerHigh)
                                         .horizontalScroll(rememberScrollState()).padding(12.dp))
-                                Text("Oracle reads FROM first and SELECT near the end, not in the order you write them.",
+                                Text(tr("Oracle reads FROM first and SELECT near the end, not in the order you write them."),
                                     fontSize = 12.sp, color = colors.outline, modifier = Modifier.padding(top = 6.dp, bottom = 12.dp))
                             }
                             itemsIndexed(steps) { i, st -> StepCard(i, st, last = i == steps.lastIndex, previous = steps.getOrNull(i - 1)?.count) }
@@ -149,7 +151,7 @@ private fun StepCard(index: Int, st: QueryExplainer.Step, last: Boolean, previou
                 Spacer(Modifier.weight(1f))
                 if (st.error == null) {
                     val change = previous?.let { p -> if (st.count > p) "▲" else if (st.count < p) "▼" else "" } ?: ""
-                    Text("$change ${st.count} row${if (st.count == 1) "" else "s"}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                    Text("$change " + trCount(st.count, "{0} row", "{0} rows"), fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                         color = if (st.warning != null) LocalEditorColors.current.warningMark else colors.onSurface)
                 }
             }
@@ -161,7 +163,7 @@ private fun StepCard(index: Int, st: QueryExplainer.Step, last: Boolean, previou
                 Row(Modifier.padding(top = 6.dp).clip(RoundedCornerShape(6.dp)).clickable { showRows = !showRows }.padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Icon(if (showRows) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null, Modifier.size(18.dp), tint = colors.primary)
-                    Text(if (showRows) "Hide rows" else "Show the first ${st.preview.size} row${if (st.preview.size == 1) "" else "s"}",
+                    Text(if (showRows) tr("Hide rows") else trCount(st.preview.size, "Show the first row", "Show the first {0} rows"),
                         fontSize = 12.sp, color = colors.primary)
                 }
                 AnimatedVisibility(showRows, enter = expandVertically(tween(200)) + fadeIn(), exit = shrinkVertically(tween(180)) + fadeOut()) {

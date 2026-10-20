@@ -1,6 +1,7 @@
 package dz.kay.sqlab.ui.common
 
 import androidx.compose.animation.core.Animatable
+import dz.kay.sqlab.ui.tr
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -113,7 +114,7 @@ fun ResultGrid(
         Box(Modifier.fillMaxSize().horizontalScroll(rememberScrollState())) {
             Column(Modifier.width(total)) {
                 Row(Modifier.entry(0).fillMaxWidth().background(colors.surfaceContainerHigh).padding(vertical = 7.dp)) {
-                    Text("#", Modifier.width(numW).padding(end = 8.dp), style = cellStyle, fontSize = (fontSize - 1).sp,
+                    Text(tr("#"), Modifier.width(numW).padding(end = 8.dp), style = cellStyle, fontSize = (fontSize - 1).sp,
                         color = colors.outline, textAlign = TextAlign.End)
                     columns.forEachIndexed { i, c ->
                         Text(c.uppercase(), Modifier.width(widths[i]).padding(horizontal = cellPad), style = headStyle,
@@ -123,7 +124,7 @@ fun ResultGrid(
                 HorizontalDivider(color = colors.outlineVariant)
                 if (rows.isEmpty()) {
                     Box(Modifier.fillMaxWidth().padding(vertical = 20.dp), contentAlignment = Alignment.Center) {
-                        Text("no rows selected", color = colors.outline, fontSize = 14.sp, fontStyle = FontStyle.Italic)
+                        Text(tr("no rows selected"), color = colors.outline, fontSize = 14.sp, fontStyle = FontStyle.Italic)
                     }
                 }
                 LazyColumn(Modifier.fillMaxSize()) {
@@ -169,8 +170,8 @@ fun ResultGrid(
                     Text(value, fontFamily = Mono, fontSize = 15.sp, modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()))
                 }
             },
-            confirmButton = { TextButton(onClick = { detail = null }) { Text("Close") } },
-            dismissButton = onCopy?.let { copy -> { TextButton(onClick = { copy(value); detail = null }) { Text("Copy") } } },
+            confirmButton = { TextButton(onClick = { detail = null }) { Text(tr("Close")) } },
+            dismissButton = onCopy?.let { copy -> { TextButton(onClick = { copy(value); detail = null }) { Text(tr("Copy")) } } },
         )
     }
 }

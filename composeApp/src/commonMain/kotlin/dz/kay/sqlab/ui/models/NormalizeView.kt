@@ -1,6 +1,7 @@
 package dz.kay.sqlab.ui.models
 
 import androidx.compose.animation.animateContentSize
+import dz.kay.sqlab.ui.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -71,7 +72,7 @@ fun NormalizeView(app: AppState, files: FileActions, tables: List<Session.TableI
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                AssistChip(onClick = { attrs = EXAMPLE_ATTRS; fds = EXAMPLE_FDS }, label = { Text("Example: flat COMMANDE") },
+                AssistChip(onClick = { attrs = EXAMPLE_ATTRS; fds = EXAMPLE_FDS }, label = { Text(tr("Example: flat COMMANDE")) },
                     leadingIcon = { Icon(Icons.Filled.Lightbulb, null, Modifier.size(16.dp)) })
                 if (tables.isNotEmpty()) Picker("From a table", tables.map { it.name.uppercase() }, Modifier.width(180.dp)) { name ->
                     val t = tables.first { it.name.equals(name, ignoreCase = true) }
@@ -80,26 +81,26 @@ fun NormalizeView(app: AppState, files: FileActions, tables: List<Session.TableI
                     val rest = t.columns.filter { !it.pk }.map { it.name.lowercase() }
                     fds = if (key.isNotEmpty() && rest.isNotEmpty()) "${key.joinToString(", ")} -> ${rest.joinToString(", ")}" else ""
                 }
-                if (attrs.isNotEmpty() || fds.isNotEmpty()) TextButton(onClick = { attrs = ""; fds = "" }) { Text("Clear") }
+                if (attrs.isNotEmpty() || fds.isNotEmpty()) TextButton(onClick = { attrs = ""; fds = "" }) { Text(tr("Clear")) }
             }
         }
         item {
-            OutlinedTextField(attrs, { attrs = it }, Modifier.fillMaxWidth(), label = { Text("Attributes of the relation") },
-                placeholder = { Text("num_cmd, date_cmd, num_cli…", fontFamily = Mono) }, singleLine = true,
+            OutlinedTextField(attrs, { attrs = it }, Modifier.fillMaxWidth(), label = { Text(tr("Attributes of the relation")) },
+                placeholder = { Text(tr("num_cmd, date_cmd, num_cli…"), fontFamily = Mono) }, singleLine = true,
                 textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = Mono),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false))
         }
         item {
-            OutlinedTextField(fds, { fds = it }, Modifier.fillMaxWidth(), label = { Text("Functional dependencies, one per line") },
-                placeholder = { Text("num_cmd -> date_cmd, num_cli\nnum_cli -> nom_cli", fontFamily = Mono) }, minLines = 4,
+            OutlinedTextField(fds, { fds = it }, Modifier.fillMaxWidth(), label = { Text(tr("Functional dependencies, one per line")) },
+                placeholder = { Text(tr("num_cmd -> date_cmd, num_cli\nnum_cli -> nom_cli"), fontFamily = Mono) }, minLines = 4,
                 textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = Mono),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
-                supportingText = { Text("a, b -> c means: knowing a and b gives exactly one c.") })
+                supportingText = { Text(tr("a, b -> c means: knowing a and b gives exactly one c.")) })
         }
 
         when {
             analysis == null -> item {
-                Text("Type the attributes and their dependencies, or tap the example, to see the keys, the normal form and how to decompose.",
+                Text(tr("Type the attributes and their dependencies, or tap the example, to see the keys, the normal form and how to decompose."),
                     fontSize = 13.sp, color = colors.outline, modifier = Modifier.padding(top = 8.dp))
             }
             analysis.isFailure -> item {
@@ -109,12 +110,12 @@ fun NormalizeView(app: AppState, files: FileActions, tables: List<Session.TableI
                 val a = analysis.getOrThrow()
                 item { Ladder(a) }
                 if (a.added.isNotEmpty()) item {
-                    Text("Added from the dependencies: ${a.added.joinToString(", ")}", fontSize = 12.sp, color = colors.outline)
+                    Text(tr("Added from the dependencies: {0}", a.added.joinToString(", ")), fontSize = 12.sp, color = colors.outline)
                 }
                 item {
-                    Card("Candidate key${if (a.keys.size == 1) "" else "s"}") {
+                    Card(if (a.keys.size == 1) "Candidate key" else "Candidate keys") {
                         a.keys.forEach { k -> Text(underlined(k.sorted(), k), fontFamily = Mono, fontSize = 14.sp) }
-                        Text("Prime attributes (in a key): ${a.prime.sorted().joinToString(", ")}", fontSize = 12.sp, color = colors.onSurfaceVariant,
+                        Text(tr("Prime attributes (in a key): {0}", a.prime.sorted().joinToString(", ")), fontSize = 12.sp, color = colors.onSurfaceVariant,
                             modifier = Modifier.padding(top = 4.dp))
                     }
                 }
@@ -130,7 +131,7 @@ fun NormalizeView(app: AppState, files: FileActions, tables: List<Session.TableI
                     val text = a.decomposition.joinToString("\n") { r ->
                         r.name + " (" + r.attributes.joinToString(", ") { if (it in r.key) "_${it}_" else it } + ")"
                     }
-                    Card("3NF decomposition", action = { files.copyText(text); app.message = "Decomposition copied." }) {
+                    Card("3NF decomposition", action = { files.copyText(text); app.message = tr("Decomposition copied.") }) {
                         a.decomposition.forEach { r ->
                             Text(buildAnnotatedString {
                                 withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = colors.primary)) { append(r.name) }
@@ -177,7 +178,7 @@ private fun Ladder(a: Normalizer.Analysis) {
                 }
             }
         }
-        Text("This relation is in ${a.highestForm}.", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
+        Text(tr("This relation is in {0}.", a.highestForm), fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
     }
 }
 
@@ -186,9 +187,9 @@ private fun Card(title: String, action: (() -> Unit)? = null, content: @Composab
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.surfaceContainerLow).padding(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(title.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = colors.outline, modifier = Modifier.weight(1f))
+            Text(tr(title).uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = colors.outline, modifier = Modifier.weight(1f))
             if (action != null) TextButton(onClick = action) {
-                Icon(Icons.Filled.ContentCopy, null, Modifier.size(14.dp)); Spacer(Modifier.width(4.dp)); Text("Copy", fontSize = 12.sp)
+                Icon(Icons.Filled.ContentCopy, null, Modifier.size(14.dp)); Spacer(Modifier.width(4.dp)); Text(tr("Copy"), fontSize = 12.sp)
             }
         }
         Spacer(Modifier.size(4.dp))
@@ -200,7 +201,7 @@ private fun Card(title: String, action: (() -> Unit)? = null, content: @Composab
 private fun Violations(title: String, rule: String, list: List<Normalizer.Violation>) {
     val warn = LocalEditorColors.current.warningMark
     Card(title) {
-        Text(rule, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
+        Text(tr(rule), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
         list.forEach { v ->
             Column(Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(8.dp)).background(warn.copy(alpha = 0.10f)).padding(10.dp)) {
                 Text(v.fd.toString(), fontFamily = Mono, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)

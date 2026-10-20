@@ -1,6 +1,8 @@
 package dz.kay.sqlab.ui.practice
 
 import androidx.compose.foundation.background
+import dz.kay.sqlab.ui.trCount
+import dz.kay.sqlab.ui.tr
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -92,18 +94,18 @@ private fun SetList(app: AppState, files: FileActions, onOpen: (String) -> Unit)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Practice", style = MaterialTheme.typography.titleLarge)
+                Text(tr("Practice"), style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.width(8.dp))
-                Text("BETA", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = colors.onTertiary, maxLines = 1, softWrap = false,
+                Text(tr("BETA"), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = colors.onTertiary, maxLines = 1, softWrap = false,
                     modifier = Modifier.clip(RoundedCornerShape(50)).background(colors.tertiary).padding(horizontal = 8.dp, vertical = 2.dp))
             }
-            Text("Practice is experimental: answer checking may judge some correct queries as wrong. Your sets are saved, but the format may change.",
+            Text(tr("Practice is experimental: answer checking may judge some correct queries as wrong. Your sets are saved, but the format may change."),
                 fontSize = 12.sp, color = colors.tertiary, modifier = Modifier.padding(top = 4.dp))
-            Text("Write your own questions with a hidden answer, then test yourself. Share a set with classmates as a .json file.",
+            Text(tr("Write your own questions with a hidden answer, then test yourself. Share a set with classmates as a .json file."),
                 fontSize = 13.sp, color = colors.outline, modifier = Modifier.padding(vertical = 4.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 6.dp)) {
-                FilledTonalButton(onClick = { creating = true }) { Icon(Icons.Filled.Add, null); Spacer(Modifier.width(6.dp)); Text("New set") }
-                OutlinedButton(onClick = { files.pick { f -> if (f != null) app.importFile(f.name, f.bytes) } }) { Text("Import set") }
+                FilledTonalButton(onClick = { creating = true }) { Icon(Icons.Filled.Add, null); Spacer(Modifier.width(6.dp)); Text(tr("New set")) }
+                OutlinedButton(onClick = { files.pick { f -> if (f != null) app.importFile(f.name, f.bytes) } }) { Text(tr("Import set")) }
             }
         }
         itemsIndexed(app.exerciseSets, key = { _, s -> s.id }) { _, s ->
@@ -114,7 +116,7 @@ private fun SetList(app: AppState, files: FileActions, onOpen: (String) -> Unit)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(s.title, fontWeight = FontWeight.SemiBold)
-                        Text("${s.questions.size} questions · $solved solved · database ${s.database}", fontSize = 12.sp, color = colors.outline)
+                        Text(tr("{0} questions · {1} solved · database {2}", s.questions.size, solved, s.database), fontSize = 12.sp, color = colors.outline)
                     }
                     if (s.questions.isNotEmpty()) Progress(solved, s.questions.size)
                 }
@@ -149,28 +151,28 @@ private fun SetView(app: AppState, files: FileActions, set: ExerciseSet, onBack:
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
             Column(Modifier.weight(1f)) {
                 Text(set.title, style = MaterialTheme.typography.titleMedium)
-                Text("Runs on database: ${set.database}" + if (set.database != app.currentDb) " (open it in Files)" else "", fontSize = 12.sp,
+                Text(tr("Runs on database: {0}", set.database) + if (set.database != app.currentDb) tr(" (open it in Files)") else "", fontSize = 12.sp,
                     color = if (set.database != app.currentDb) colors.error else colors.outline)
             }
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "Set actions") }
                 DropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; renaming = true })
-                    DropdownMenuItem(text = { Text("Use the open database") }, onClick = { menu = false; app.saveSet(set.copy(database = app.currentDb ?: set.database)) })
-                    DropdownMenuItem(text = { Text("Share with classmates") }, onClick = {
+                    DropdownMenuItem(text = { Text(tr("Rename")) }, onClick = { menu = false; renaming = true })
+                    DropdownMenuItem(text = { Text(tr("Use the open database")) }, onClick = { menu = false; app.saveSet(set.copy(database = app.currentDb ?: set.database)) })
+                    DropdownMenuItem(text = { Text(tr("Share with classmates")) }, onClick = {
                         menu = false
                         files.share(set.title.replace(Regex("[^A-Za-z0-9 _-]"), "_") + ".json", app.exportSet(set), "application/json")
                     })
-                    DropdownMenuItem(text = { Text("Reset progress") }, onClick = {
+                    DropdownMenuItem(text = { Text(tr("Reset progress")) }, onClick = {
                         menu = false; app.saveSet(set.copy(questions = set.questions.map { it.copy(solved = false, attempts = 0, lastAnswer = "") }))
                     })
-                    DropdownMenuItem(text = { Text("Delete set", color = colors.error) }, onClick = { menu = false; deleting = true })
+                    DropdownMenuItem(text = { Text(tr("Delete set"), color = colors.error) }, onClick = { menu = false; deleting = true })
                 }
             }
         }
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (set.questions.isEmpty()) item {
-                Text("No questions yet. Add one: write the question, and the query that answers it. The query stays hidden while you practice.",
+                Text(tr("No questions yet. Add one: write the question, and the query that answers it. The query stays hidden while you practice."),
                     color = colors.outline, modifier = Modifier.padding(vertical = 16.dp))
             }
             itemsIndexed(set.questions, key = { _, q -> q.id }) { i, q ->
@@ -184,14 +186,14 @@ private fun SetView(app: AppState, files: FileActions, set: ExerciseSet, onBack:
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text("${i + 1}. ${q.text}", fontSize = 14.sp)
-                        if (q.attempts > 0) Text("${q.attempts} attempt" + if (q.attempts == 1) "" else "s", fontSize = 11.sp, color = colors.outline)
+                        if (q.attempts > 0) Text(trCount(q.attempts, "{0} attempt", "{0} attempts"), fontSize = 11.sp, color = colors.outline)
                     }
-                    TextButton(onClick = { editing = q }) { Text("Edit") }
+                    TextButton(onClick = { editing = q }) { Text(tr("Edit")) }
                 }
             }
         }
         Button(onClick = { adding = true }, modifier = Modifier.fillMaxWidth().padding(12.dp)) {
-            Icon(Icons.Filled.Add, null); Spacer(Modifier.width(6.dp)); Text("Add question")
+            Icon(Icons.Filled.Add, null); Spacer(Modifier.width(6.dp)); Text(tr("Add question"))
         }
     }
     if (adding || editing != null) {
@@ -202,7 +204,7 @@ private fun SetView(app: AppState, files: FileActions, set: ExerciseSet, onBack:
         }
     }
     if (renaming) RenameDialog("Rename set", set.title, { renaming = false }) { app.saveSet(set.copy(title = it.trim())) }
-    if (deleting) ConfirmDialog("Delete \"${set.title}\"?", "Its questions will be removed.", { deleting = false }) { app.deleteSet(set.id); onBack() }
+    if (deleting) ConfirmDialog(tr("Delete \"{0}\"?", set.title), "Its questions will be removed.", { deleting = false }) { app.deleteSet(set.id); onBack() }
 }
 
 @Composable
@@ -214,31 +216,31 @@ private fun QuestionEditor(app: AppState, existing: Question?, onDismiss: () -> 
     val scope = rememberCoroutineScope()
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (existing == null) "New question" else "Edit question") },
+        title = { Text(tr(if (existing == null) "New question" else "Edit question")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                OutlinedTextField(text, { text = it }, label = { Text("Question") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(text, { text = it }, label = { Text(tr("Question")) }, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(8.dp))
-                OutlinedTextField(ref, { ref = it; test = null }, label = { Text("Reference query (hidden while practicing)") },
+                OutlinedTextField(ref, { ref = it; test = null }, label = { Text(tr("Reference query (hidden while practicing)")) },
                     textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = Mono), modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
-                    Text("Row order matters", Modifier.weight(1f))
+                    Text(tr("Row order matters"), Modifier.weight(1f))
                     Switch(ordered, { ordered = it })
                 }
-                TextButton(onClick = { scope.launch { test = app.runQuery(ref) } }) { Text("Test the reference query") }
+                TextButton(onClick = { scope.launch { test = app.runQuery(ref) } }) { Text(tr("Test the reference query")) }
                 test?.let { r ->
                     val err = r.log.firstOrNull { it.kind == dz.kay.sqlab.engine.LogKind.ERROR }
                     if (err != null) Text(err.text.lines().last(), color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
-                    else Text("${r.grids.firstOrNull()?.totalRows ?: 0} row(s) returned.", fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
+                    else Text(tr("{0} row(s) returned.", r.grids.firstOrNull()?.totalRows ?: 0), fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
                 }
             }
         },
         confirmButton = {
             TextButton(enabled = text.isNotBlank() && ref.isNotBlank(), onClick = {
                 onSave((existing ?: Question(app.newId(), "", "")).copy(text = text.trim(), reference = ref.trim(), orderMatters = ordered))
-            }) { Text("Save") }
+            }) { Text(tr("Save")) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel")) } },
     )
 }
 
@@ -254,11 +256,11 @@ private fun QuestionView(app: AppState, set: ExerciseSet, q: Question, onNext: (
     Column(Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(4.dp)) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-            Text("Question ${index + 1} of ${set.questions.size}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Text(tr("Question {0} of {1}", index + 1, set.questions.size), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             if (q.solved) Icon(Icons.Filled.CheckCircle, "Solved", tint = colors.primary, modifier = Modifier.padding(end = 12.dp))
         }
         Text(q.text, fontSize = 16.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-        if (q.orderMatters) Text("The order of the rows matters.", fontSize = 12.sp, color = colors.outline, modifier = Modifier.padding(horizontal = 16.dp))
+        if (q.orderMatters) Text(tr("The order of the rows matters."), fontSize = 12.sp, color = colors.outline, modifier = Modifier.padding(horizontal = 16.dp))
         CodeEditor(
             value = answer,
             onValueChange = { answer = it },
@@ -280,13 +282,13 @@ private fun QuestionView(app: AppState, set: ExerciseSet, q: Question, onNext: (
                     }))
                     checking = false
                 }
-            }) { Text("Check") }
-            if (index + 1 < set.questions.size) OutlinedButton(onClick = { onNext(set.questions[index + 1].id) }) { Text("Next question") }
+            }) { Text(tr("Check")) }
+            if (index + 1 < set.questions.size) OutlinedButton(onClick = { onNext(set.questions[index + 1].id) }) { Text(tr("Next question")) }
         }
         outcome?.let { o ->
             Column(Modifier.fillMaxWidth().padding(12.dp).clip(RoundedCornerShape(10.dp))
                 .background(if (o.correct) colors.primaryContainer else colors.errorContainer).padding(12.dp)) {
-                Text(if (o.correct) "Correct" else "Not yet", fontWeight = FontWeight.SemiBold,
+                Text(tr(if (o.correct) "Correct" else "Not yet"), fontWeight = FontWeight.SemiBold,
                     color = if (o.correct) colors.onPrimaryContainer else colors.onErrorContainer)
                 Text(o.summary, fontSize = 14.sp, color = if (o.correct) colors.onPrimaryContainer else colors.onErrorContainer)
                 if (o.missing.isNotEmpty()) Text("Missing, e.g.: " + o.missing.first().joinToString(" | "), fontFamily = Mono, fontSize = 12.sp, color = colors.onErrorContainer)
@@ -294,7 +296,7 @@ private fun QuestionView(app: AppState, set: ExerciseSet, q: Question, onNext: (
             }
         }
         mine?.grids?.firstOrNull()?.let { g ->
-            Text("Your result", fontSize = 12.sp, color = colors.outline, modifier = Modifier.padding(horizontal = 16.dp))
+            Text(tr("Your result"), fontSize = 12.sp, color = colors.outline, modifier = Modifier.padding(horizontal = 16.dp))
             ResultGrid(g.columns, g.rows, Modifier.fillMaxWidth().weight(1f).padding(horizontal = 4.dp))
         }
     }

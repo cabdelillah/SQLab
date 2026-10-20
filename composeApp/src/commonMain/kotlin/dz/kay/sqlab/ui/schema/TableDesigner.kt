@@ -1,6 +1,7 @@
 package dz.kay.sqlab.ui.schema
 
 import androidx.compose.animation.AnimatedVisibility
+import dz.kay.sqlab.ui.tr
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
@@ -158,20 +159,20 @@ internal fun buildCreateTable(
     val problems = ArrayList<String>()
     identifierProblem(table, "table")?.let { problems += it }
     if (table.isNotBlank() && existing.any { it.equals(table.trim(), ignoreCase = true) })
-        problems += "A table called ${table.trim().uppercase()} already exists."
+        problems += tr("A table called {0} already exists.", table.trim().uppercase())
     if (cols.isEmpty()) problems += "Add at least one column."
-    cols.forEachIndexed { i, c -> identifierProblem(c.name, "column")?.let { problems += "Column ${i + 1}: $it" } }
+    cols.forEachIndexed { i, c -> identifierProblem(c.name, "column")?.let { problems += tr("Column {0}: {1}", i + 1, it) } }
     cols.groupBy { it.name.trim().uppercase() }.filter { it.key.isNotEmpty() && it.value.size > 1 }
-        .keys.forEach { problems += "Two columns are called $it." }
+        .keys.forEach { problems += tr("Two columns are called {0}.", it) }
     cols.forEach { c ->
-        if (c.size.isNotBlank() && c.size.trim().toIntOrNull() == null) problems += "${c.name.ifBlank { "A column" }}: the size must be a number."
-        if (c.scale.isNotBlank() && c.scale.trim().toIntOrNull() == null) problems += "${c.name.ifBlank { "A column" }}: the scale must be a number."
-        if (c.refTable != null && c.refColumn == null) problems += "${c.name.ifBlank { "A column" }}: choose the referenced column."
-        if (autoNumOf(c, cols) == AutoNum.IDENTITY && c.default.isNotBlank()) problems += "${c.name}: an identity column can't also have a DEFAULT."
+        if (c.size.isNotBlank() && c.size.trim().toIntOrNull() == null) problems += tr("{0}: the size must be a number.", c.name.ifBlank { tr("A column") })
+        if (c.scale.isNotBlank() && c.scale.trim().toIntOrNull() == null) problems += tr("{0}: the scale must be a number.", c.name.ifBlank { tr("A column") })
+        if (c.refTable != null && c.refColumn == null) problems += tr("{0}: choose the referenced column.", c.name.ifBlank { tr("A column") })
+        if (autoNumOf(c, cols) == AutoNum.IDENTITY && c.default.isNotBlank()) problems += tr("{0}: an identity column can't also have a DEFAULT.", c.name)
     }
     val wantsSequence = cols.any { autoNumOf(it, cols) == AutoNum.SEQUENCE }
     if (wantsSequence && table.isNotBlank() && sequences.any { it.equals(sequenceNameFor(table), ignoreCase = true) })
-        problems += "A sequence called ${sequenceNameFor(table).uppercase()} already exists."
+        problems += tr("A sequence called {0} already exists.", sequenceNameFor(table).uppercase())
 
     val t = table.trim().lowercase()
     val pks = cols.filter { it.pk }
@@ -214,8 +215,8 @@ fun TableDesigner(app: AppState, onClose: () -> Unit, onOpenInEditor: (String) -
                     verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onClose) { Icon(Icons.Filled.Close, "Cancel") }
                     Column(Modifier.weight(1f)) {
-                        Text("New table", style = MaterialTheme.typography.titleMedium)
-                        Text("in ${app.currentDb ?: ""}", fontSize = 12.sp, color = colors.outline)
+                        Text(tr("New table"), style = MaterialTheme.typography.titleMedium)
+                        Text(tr("in {0}", app.currentDb ?: ""), fontSize = 12.sp, color = colors.outline)
                     }
                     FilledTonalButton(
                         enabled = !busy,
@@ -229,28 +230,28 @@ fun TableDesigner(app: AppState, onClose: () -> Unit, onOpenInEditor: (String) -
                                 if (r == null) error = "No database is open." to ""
                                 else if (e != null) error = (e.text.lines().lastOrNull { it.isNotBlank() } ?: e.text) to e.hint
                                 else {
-                                    app.message = "Table ${table.trim().uppercase()} created" +
-                                        (if (withSequence) " with sequence ${sequenceNameFor(table).uppercase()}." else ".")
+                                    app.message = if (withSequence) tr("Table {0} created with sequence {1}.", table.trim().uppercase(), sequenceNameFor(table).uppercase())
+                                        else tr("Table {0} created.", table.trim().uppercase())
                                     onClose()
                                 }
                             }
                         },
                         modifier = Modifier.padding(end = 6.dp),
-                    ) { Text("Create") }
+                    ) { Text(tr("Create")) }
                 }
 
                 LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     item {
                         OutlinedTextField(
                             table, { table = it.replace(" ", "_") }, Modifier.fillMaxWidth(),
-                            label = { Text("Table name") }, singleLine = true,
+                            label = { Text(tr("Table name")) }, singleLine = true,
                             textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = Mono),
                             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
                             isError = showProblems && identifierProblem(table, "table") != null,
                         )
                     }
                     item {
-                        Text("COLUMNS", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = colors.outline,
+                        Text(tr("COLUMNS"), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = colors.outline,
                             modifier = Modifier.padding(top = 4.dp))
                     }
                     itemsIndexed(cols, key = { _, c -> c.hashCode() }) { i, c ->
@@ -263,7 +264,7 @@ fun TableDesigner(app: AppState, onClose: () -> Unit, onOpenInEditor: (String) -
                     }
                     item {
                         OutlinedButton(onClick = { cols.add(ColumnDraft()) }, Modifier.fillMaxWidth()) {
-                            Icon(Icons.Filled.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Add column")
+                            Icon(Icons.Filled.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(tr("Add column"))
                         }
                     }
                     if (showProblems && problems.isNotEmpty()) item {
@@ -279,16 +280,16 @@ fun TableDesigner(app: AppState, onClose: () -> Unit, onOpenInEditor: (String) -
                     }
                     item {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
-                            Text("SQL", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = colors.outline,
+                            Text(tr("SQL"), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = colors.outline,
                                 modifier = Modifier.weight(1f))
-                            TextButton(onClick = { onOpenInEditor(ddl) }) { Text("Open in editor") }
+                            TextButton(onClick = { onOpenInEditor(ddl) }) { Text(tr("Open in editor")) }
                         }
                         Text(
                             ddl, fontFamily = Mono, fontSize = 13.sp,
                             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(colors.surfaceContainerHigh)
                                 .horizontalScroll(rememberScrollState()).padding(12.dp),
                         )
-                        Text("This is the statement Create runs. It updates as you edit the form.", fontSize = 12.sp, color = colors.outline,
+                        Text(tr("This is the statement Create runs. It updates as you edit the form."), fontSize = 12.sp, color = colors.outline,
                             modifier = Modifier.padding(top = 4.dp, bottom = 24.dp))
                     }
                 }
@@ -317,7 +318,7 @@ internal fun ColumnCard(
                 Spacer(Modifier.width(8.dp))
                 OutlinedTextField(
                     c.name, { c.name = it.replace(" ", "_") }, Modifier.weight(1f),
-                    placeholder = { Text("column name") }, singleLine = true,
+                    placeholder = { Text(tr("column name")) }, singleLine = true,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = Mono),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
                     isError = showProblems && identifierProblem(c.name, "column") != null,
@@ -346,7 +347,7 @@ internal fun ColumnCard(
                         c.size, { c.size = it.filter(Char::isDigit).take(4) }, Modifier.weight(1f),
                         label = { Text(c.type.sizeHint.orEmpty()) }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        placeholder = { if (c.type == ColType.NUMBER) Text("any") },
+                        placeholder = { if (c.type == ColType.NUMBER) Text(tr("any")) },
                     )
                     if (c.type.scaleHint != null) OutlinedTextField(
                         c.scale, { c.scale = it.filter(Char::isDigit).take(2) }, Modifier.weight(1f),
@@ -358,20 +359,20 @@ internal fun ColumnCard(
             }
             // constraints
             FlowRow(Modifier.padding(top = 6.dp, end = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (allowPk) FilterChip(selected = c.pk, onClick = { c.pk = !c.pk }, label = { Text("Primary key") },
+                if (allowPk) FilterChip(selected = c.pk, onClick = { c.pk = !c.pk }, label = { Text(tr("Primary key")) },
                     leadingIcon = { Icon(Icons.Filled.Key, null, Modifier.size(16.dp)) })
-                FilterChip(selected = c.notNull || c.pk, enabled = !c.pk, onClick = { c.notNull = !c.notNull }, label = { Text("NOT NULL") })
-                FilterChip(selected = c.unique, enabled = !c.pk, onClick = { c.unique = !c.unique }, label = { Text("UNIQUE") })
+                FilterChip(selected = c.notNull || c.pk, enabled = !c.pk, onClick = { c.notNull = !c.notNull }, label = { Text(tr("NOT NULL")) })
+                FilterChip(selected = c.unique, enabled = !c.pk, onClick = { c.unique = !c.unique }, label = { Text(tr("UNIQUE")) })
                 FilterChip(selected = c.showMore || c.default.isNotBlank() || c.check.isNotBlank(), onClick = { c.showMore = !c.showMore },
-                    label = { Text("DEFAULT / CHECK") })
+                    label = { Text(tr("DEFAULT / CHECK")) })
             }
             AnimatedVisibility(autoNumAllowed, enter = expandVertically(tween(200)) + fadeIn(), exit = shrinkVertically(tween(180)) + fadeOut()) {
                 Column(Modifier.padding(top = 8.dp, end = 8.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp))
                     .background(colors.surfaceContainerHigh).padding(10.dp)) {
-                    Text("Auto-number", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text(tr("Auto-number"), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     FlowRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         AutoNum.entries.forEach { a ->
-                            FilterChip(selected = c.autoNum == a, onClick = { c.autoNum = a }, label = { Text(a.label) })
+                            FilterChip(selected = c.autoNum == a, onClick = { c.autoNum = a }, label = { Text(tr(a.label)) })
                         }
                     }
                     Text(
@@ -389,10 +390,10 @@ internal fun ColumnCard(
             AnimatedVisibility(c.showMore, enter = expandVertically(tween(200)) + fadeIn(), exit = shrinkVertically(tween(180)) + fadeOut()) {
                 Column(Modifier.padding(top = 4.dp, end = 8.dp)) {
                     OutlinedTextField(c.default, { c.default = it }, Modifier.fillMaxWidth(), singleLine = true,
-                        label = { Text("DEFAULT") }, placeholder = { Text(if (c.type == ColType.DATE) "SYSDATE" else if (c.type == ColType.NUMBER) "0" else "'value'") },
+                        label = { Text(tr("DEFAULT")) }, placeholder = { Text(if (c.type == ColType.DATE) "SYSDATE" else if (c.type == ColType.NUMBER) "0" else "'value'") },
                         textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = Mono))
                     OutlinedTextField(c.check, { c.check = it }, Modifier.fillMaxWidth().padding(top = 4.dp), singleLine = true,
-                        label = { Text("CHECK (condition)") },
+                        label = { Text(tr("CHECK (condition)")) },
                         placeholder = { Text(if (c.type == ColType.NUMBER) "${c.name.ifBlank { "col" }} BETWEEN 0 AND 20" else "${c.name.ifBlank { "col" }} IN ('A','B')") },
                         textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = Mono),
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false))
@@ -401,7 +402,7 @@ internal fun ColumnCard(
             // foreign key
             if (tables.isNotEmpty()) {
                 Row(Modifier.padding(top = 6.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("References", fontSize = 13.sp, color = colors.onSurfaceVariant, maxLines = 1, softWrap = false, modifier = Modifier.padding(end = 8.dp))
+                    Text(tr("References"), fontSize = 13.sp, color = colors.onSurfaceVariant, maxLines = 1, softWrap = false, modifier = Modifier.padding(end = 8.dp))
                     Picker(
                         label = c.refTable?.uppercase() ?: "none",
                         options = listOf("none") + tables.map { it.name.uppercase() },

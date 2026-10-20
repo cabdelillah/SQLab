@@ -1,6 +1,7 @@
 package dz.kay.sqlab.ui.ide
 
 import androidx.compose.animation.AnimatedVisibility
+import dz.kay.sqlab.ui.tr
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
@@ -124,7 +125,7 @@ private fun ActivityBar(app: AppState, view: IdeView, explorerOpen: Boolean, onV
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text("SQL", fontWeight = FontWeight.Black, fontSize = 13.sp, color = colors.primary, modifier = Modifier.padding(bottom = 8.dp))
+        Text(tr("SQL"), fontWeight = FontWeight.Black, fontSize = 13.sp, color = colors.primary, modifier = Modifier.padding(bottom = 8.dp))
         ActivityButton(Icons.AutoMirrored.Filled.ViewSidebar, "Explorer", explorerOpen, onToggleExplorer)
         Spacer(Modifier.height(6.dp))
         IdeView.entries.filter { it != IdeView.SETTINGS && (it != IdeView.PRACTICE || app.settings.showPractice) }.forEach { v ->
@@ -156,7 +157,7 @@ private fun Explorer(app: AppState, modifier: Modifier, openEditor: () -> Unit) 
 
     LazyColumn(modifier.background(colors.surfaceContainerLow)) {
         item {
-            Text("EXPLORER", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = colors.outline,
+            Text(tr("EXPLORER"), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = colors.outline,
                 modifier = Modifier.padding(start = 14.dp, top = 12.dp, bottom = 6.dp))
         }
         item { SectionHeader("Databases", app.databases.size, dbOpen) { dbOpen = !dbOpen } }
@@ -166,10 +167,10 @@ private fun Explorer(app: AppState, modifier: Modifier, openEditor: () -> Unit) 
                 trailing = if (d == app.currentDb) "open" else null,
             ) { app.openDatabase(d) }
         }
-        item { SectionHeader("Tables · ${app.currentDb ?: ""}", app.schema.tables.size, tablesOpen) { tablesOpen = !tablesOpen } }
+        item { SectionHeader(tr("Tables · {0}", app.currentDb ?: ""), app.schema.tables.size, tablesOpen) { tablesOpen = !tablesOpen } }
         if (tablesOpen) {
             if (app.schema.tables.isEmpty()) item {
-                Text("No tables yet", fontSize = 12.sp, color = colors.outline, modifier = Modifier.padding(start = 34.dp, top = 2.dp, bottom = 6.dp))
+                Text(tr("No tables yet"), fontSize = 12.sp, color = colors.outline, modifier = Modifier.padding(start = 34.dp, top = 2.dp, bottom = 6.dp))
             }
             app.schema.tables.forEach { t ->
                 val open = t.name in expandedTables
@@ -203,7 +204,7 @@ private fun SectionHeader(title: String, count: Int, open: Boolean, onClick: () 
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(if (open) Icons.Filled.ExpandMore else Icons.Filled.ChevronRight, null, Modifier.size(16.dp), tint = colors.onSurfaceVariant)
         Spacer(Modifier.width(4.dp))
-        Text(title.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        Text(tr(title).uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f))
         Text(count.toString(), fontSize = 11.sp, color = colors.outline)
     }
@@ -260,7 +261,7 @@ private fun StatusBar(app: AppState) {
         }
         Spacer(Modifier.weight(1f))
         if (tab != null) StatusText("Ln $line, Col $col", fg)
-        StatusText(if (app.settings.strictOracle) "Oracle: strict" else "Oracle: lenient", fg)
+        StatusText(tr(if (app.settings.strictOracle) "Oracle: strict" else "Oracle: lenient"), fg)
         StatusText("UTF-8", fg)
         StatusText("SQLab 1.0 · $platformName", fg)
     }
@@ -278,4 +279,4 @@ private fun StatusItem(icon: ImageVector, text: String, color: androidx.compose.
 
 @Composable
 private fun StatusText(text: String, color: androidx.compose.ui.graphics.Color) =
-    Text(text, fontSize = 12.sp, color = color, maxLines = 1, softWrap = false)
+    Text(tr(text), fontSize = 12.sp, color = color, maxLines = 1, softWrap = false)

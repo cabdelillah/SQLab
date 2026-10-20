@@ -87,3 +87,5 @@ actual fun rememberFileActions(): FileActions {
 @Composable
 actual fun BackHandler(enabled: Boolean, onBack: () -> Unit) =
     androidx.activity.compose.BackHandler(enabled, onBack)
+
+actual fun deviceLanguage(): String = java.util.Locale.getDefault().language

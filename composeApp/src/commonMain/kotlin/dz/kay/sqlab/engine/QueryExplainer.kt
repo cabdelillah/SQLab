@@ -31,7 +31,7 @@ class QueryExplainer(private val s: Session) {
     fun explain(text: String): List<Step> {
         val sig = Lexer.significant(text)
         if (sig.isEmpty() || !sig[0].isWord("SELECT"))
-            throw NotAQuery("Explain works on one SELECT statement. Put the cursor in a SELECT and try again.")
+            throw NotAQuery(Lang.m("Explain works on one SELECT statement. Put the cursor in a SELECT and try again.", "Expliquer fonctionne sur une instruction SELECT. Placez le curseur dans un SELECT et réessayez."))
 
         // top-level depth of every token
         val d = IntArray(sig.size)
@@ -40,8 +40,8 @@ class QueryExplainer(private val s: Session) {
         val clauses = LinkedHashMap<String, Int>()
         for (i in sig.indices) if (d[i] == 0 && sig[i].type == TokType.WORD && sig[i].upper in clauseWords && !clauses.containsKey(sig[i].upper)) clauses[sig[i].upper] = i
         if (listOf("UNION", "INTERSECT", "MINUS", "EXCEPT").any { it in clauses })
-            throw NotAQuery("Explain doesn't handle UNION, INTERSECT or MINUS yet. Explain each SELECT on its own.")
-        val from = clauses["FROM"] ?: throw NotAQuery("This SELECT has no FROM clause, so there is nothing to explain.")
+            throw NotAQuery(Lang.m("Explain doesn't handle UNION, INTERSECT or MINUS yet. Explain each SELECT on its own.", "Expliquer ne gère pas encore UNION, INTERSECT ou MINUS. Expliquez chaque SELECT séparément."))
+        val from = clauses["FROM"] ?: throw NotAQuery(Lang.m("This SELECT has no FROM clause, so there is nothing to explain.", "Ce SELECT n'a pas de clause FROM : il n'y a rien à expliquer."))
 
         fun pos(word: String) = clauses[word]
         val ends = clauses.values.sorted()
@@ -64,7 +64,7 @@ class QueryExplainer(private val s: Session) {
                 steps += Step(clause, code.trim(), note(rs.rows.size), rs.rows.size, rs.columns, rs.rows.take(5), warn(rs.rows.size))
                 true
             } catch (e: OraException) {
-                steps += Step(clause, code.trim(), "This step fails in Oracle.", 0, emptyList(), emptyList(), error = e.oraMessage + if (e.hint.isNotEmpty()) "\n" + e.hint else "")
+                steps += Step(clause, code.trim(), Lang.m("This step fails in Oracle.", "Cette étape échoue dans Oracle."), 0, emptyList(), emptyList(), error = e.oraMessage + if (e.hint.isNotEmpty()) "\n" + e.hint else "")
                 false
             }
 
@@ -80,24 +80,24 @@ class QueryExplainer(private val s: Session) {
             val ok = step(if (n == 0) Clause.FROM else Clause.JOIN, code, sqlSoFar,
                 note = { c ->
                     when {
-                        n == 0 -> "Start with every row of ${p.label}: $c row${plural(c)}."
+                        n == 0 -> Lang.m("Start with every row of ${p.label}: ${rows(c)}.", "On part de toutes les lignes de ${p.label} : ${rows(c)}.")
                         p.kind == JoinKind.NATURAL -> {
                             val common = commonColumns(tablesSoFar, p.table)
-                            if (common.isEmpty()) "Pair every row so far ($before) with every row of ${p.label} (${tableRows ?: "?"}): no shared column, so nothing is matched."
-                            else "Keep the pairs whose ${common.joinToString(", ") { it.lowercase() }} ${if (common.size == 1) "is" else "are"} equal on both sides: $before × ${tableRows ?: "?"} pairs → $c row${plural(c)}."
+                            if (common.isEmpty()) Lang.m("Pair every row so far ($before) with every row of ${p.label} (${tableRows ?: "?"}): no shared column, so nothing is matched.", "Chaque ligne obtenue ($before) est associée à chaque ligne de ${p.label} (${tableRows ?: "?"}) : aucune colonne commune, donc rien n'est mis en correspondance.")
+                            else Lang.m("Keep the pairs whose ${common.joinToString(", ") { it.lowercase() }} ${if (common.size == 1) "is" else "are"} equal on both sides: $before × ${tableRows ?: "?"} pairs → ${rows(c)}.", "On garde les paires où ${common.joinToString(", ") { it.lowercase() }} ${if (common.size == 1) "est égal" else "sont égaux"} des deux côtés : $before × ${tableRows ?: "?"} paires → ${rows(c)}.")
                         }
                         p.kind == JoinKind.CROSS || p.kind == JoinKind.COMMA ->
-                            "Pair every row so far ($before) with every row of ${p.label} (${tableRows ?: "?"}): $c row${plural(c)}." +
-                                if (p.kind == JoinKind.COMMA) " The WHERE clause should then keep only the matching pairs." else ""
-                        p.kind == JoinKind.OUTER -> "Match rows using ${p.condition}; rows without a match are kept with NULLs: $c row${plural(c)}."
-                        else -> "Keep the pairs where ${p.condition}: $c row${plural(c)}."
+                            Lang.m("Pair every row so far ($before) with every row of ${p.label} (${tableRows ?: "?"}): ${rows(c)}.", "Chaque ligne obtenue ($before) est associée à chaque ligne de ${p.label} (${tableRows ?: "?"}) : ${rows(c)}.") +
+                                if (p.kind == JoinKind.COMMA) Lang.m(" The WHERE clause should then keep only the matching pairs.", " La clause WHERE doit ensuite garder seulement les paires qui correspondent.") else ""
+                        p.kind == JoinKind.OUTER -> Lang.m("Match rows using ${p.condition}; rows without a match are kept with NULLs: ${rows(c)}.", "Mise en correspondance avec ${p.condition} ; les lignes sans correspondance sont gardées avec des NULL : ${rows(c)}.")
+                        else -> Lang.m("Keep the pairs where ${p.condition}: ${rows(c)}.", "On garde les paires où ${p.condition} : ${rows(c)}.")
                     }
                 },
                 warn = { c ->
                     if (n > 0 && p.kind == JoinKind.NATURAL && commonColumns(tablesSoFar, p.table).isEmpty())
-                        "Cartesian product: ${p.label} shares no column with the tables before it, so each row is paired with all ${tableRows ?: "the"} rows. Join through a table that links them."
+                        Lang.m("Cartesian product: ${p.label} shares no column with the tables before it, so each row is paired with all ${tableRows ?: "the"} rows. Join through a table that links them.", "Produit cartésien : ${p.label} n'a aucune colonne commune avec les tables précédentes, donc chaque ligne est associée à ses ${tableRows ?: ""} lignes. Passez par une table qui les relie.")
                     else if (n > 0 && before > 0 && tableRows != null && tableRows > 1 && c == before * tableRows && p.kind != JoinKind.CROSS && p.kind != JoinKind.COMMA)
-                        "Every pair was kept ($before × $tableRows): check the join condition."
+                        Lang.m("Every pair was kept ($before × $tableRows): check the join condition.", "Toutes les paires ont été gardées ($before × $tableRows) : vérifiez la condition de jointure.")
                     else null
                 })
             if (!ok) return steps
@@ -110,8 +110,8 @@ class QueryExplainer(private val s: Session) {
         if (where.isNotEmpty()) {
             val before = prevCount
             if (!step(Clause.WHERE, where, "SELECT * FROM $fromText $where",
-                    note = { c -> "Keep only the rows where the condition is true: $before → $c row${plural(c)} (${before - c} removed)." },
-                    warn = { c -> if (c == 0 && before > 0) "No row satisfies the condition. Check the values: text is case-sensitive in Oracle ('Souris' ≠ 'souris')." else null })) return steps
+                    note = { c -> Lang.m("Keep only the rows where the condition is true: $before → ${rows(c)} (${before - c} removed).", "On garde seulement les lignes où la condition est vraie : $before → ${rows(c)} (${before - c} retirée${if (before - c > 1) "s" else ""}).") },
+                    warn = { c -> if (c == 0 && before > 0) Lang.m("No row satisfies the condition. Check the values: text is case-sensitive in Oracle ('Souris' ≠ 'souris').", "Aucune ligne ne vérifie la condition. Vérifiez les valeurs : Oracle distingue majuscules et minuscules ('Souris' ≠ 'souris').") else null })) return steps
             prevCount = steps.last().count
         }
 
@@ -120,16 +120,16 @@ class QueryExplainer(private val s: Session) {
             val keys = group.replace(Regex("^GROUP\\s+BY\\s+", RegexOption.IGNORE_CASE), "").trim()
             val before = prevCount
             if (!step(Clause.GROUP_BY, group, "SELECT $keys, COUNT(*) AS rows_in_group FROM $fromText $where $group",
-                    note = { c -> "Put rows with the same $keys together: $before row${plural(before)} → $c group${plural(c)}. Each group becomes one result row." })) return steps
+                    note = { c -> Lang.m("Put rows with the same $keys together: ${rows(before)} → ${groups(c)}. Each group becomes one result row.", "On regroupe les lignes qui ont le même $keys : ${rows(before)} → ${groups(c)}. Chaque groupe devient une ligne du résultat.") })) return steps
             prevCount = steps.last().count
             if (having.isNotEmpty()) {
                 val groups = prevCount
                 if (!step(Clause.HAVING, having, "SELECT $keys, COUNT(*) AS rows_in_group FROM $fromText $where $group $having",
-                        note = { c -> "Keep only the groups where the condition is true: $groups → $c group${plural(c)}. HAVING filters groups, WHERE filters rows." })) return steps
+                        note = { c -> Lang.m("Keep only the groups where the condition is true: $groups → ${groups(c)}. HAVING filters groups, WHERE filters rows.", "On garde seulement les groupes où la condition est vraie : $groups → ${groups(c)}. HAVING filtre les groupes, WHERE filtre les lignes.") })) return steps
                 prevCount = steps.last().count
             }
         } else if (having.isNotEmpty()) {
-            steps += Step(Clause.HAVING, having, "HAVING without GROUP BY treats all rows as one group.", 0, emptyList(), emptyList())
+            steps += Step(Clause.HAVING, having, Lang.m("HAVING without GROUP BY treats all rows as one group.", "HAVING sans GROUP BY traite toutes les lignes comme un seul groupe."), 0, emptyList(), emptyList())
         }
 
         // ---- SELECT (projection), ORDER BY, FETCH
@@ -140,17 +140,18 @@ class QueryExplainer(private val s: Session) {
         if (!step(Clause.SELECT, "SELECT $selectList", base,
                 note = { c ->
                     when {
-                        distinct -> "Compute the columns, then DISTINCT removes duplicate rows: $before → $c row${plural(c)}."
-                        aggregateOnly -> "The aggregate turns all $before row${plural(before)} into a single result row."
-                        else -> "Compute the columns you asked for. The row count stays $c."
+                        distinct -> Lang.m("Compute the columns, then DISTINCT removes duplicate rows: $before → ${rows(c)}.", "On calcule les colonnes, puis DISTINCT retire les doublons : $before → ${rows(c)}.")
+                        aggregateOnly -> Lang.m("The aggregate turns all ${rows(before)} into a single result row.", "L'agrégat transforme les ${rows(before)} en une seule ligne de résultat.")
+                        else -> Lang.m("Compute the columns you asked for. The row count stays $c.", "On calcule les colonnes demandées. Le nombre de lignes reste $c.")
                     }
                 })) return steps
-        if (order.isNotEmpty() && !step(Clause.ORDER_BY, order, "$base $order", note = { "Sort the result. ORDER BY never changes how many rows there are." })) return steps
-        if (fetch.isNotEmpty()) step(Clause.FETCH, fetch, "$base $order $fetch", note = { c -> "Keep only the first rows of the sorted result: $c row${plural(c)}." })
+        if (order.isNotEmpty() && !step(Clause.ORDER_BY, order, "$base $order", note = { Lang.m("Sort the result. ORDER BY never changes how many rows there are.", "On trie le résultat. ORDER BY ne change jamais le nombre de lignes.") })) return steps
+        if (fetch.isNotEmpty()) step(Clause.FETCH, fetch, "$base $order $fetch", note = { c -> Lang.m("Keep only the first rows of the sorted result: ${rows(c)}.", "On garde seulement les premières lignes du résultat trié : ${rows(c)}.") })
         return steps
     }
 
-    private fun plural(n: Int) = if (n == 1) "" else "s"
+    private fun rows(n: Int) = if (n == 1) Lang.m("1 row", "1 ligne") else Lang.m("$n rows", "$n lignes")
+    private fun groups(n: Int) = if (n == 1) Lang.m("1 group", "1 groupe") else Lang.m("$n groups", "$n groupes")
 
     private fun commonColumns(left: List<String>, right: String?): List<String> {
         if (right == null) return emptyList()
@@ -192,7 +193,7 @@ class QueryExplainer(private val s: Session) {
             val afterKw = words.indexOfFirst { it.isWord("JOIN") }.let { if (it >= 0) it + 1 else if (kind == JoinKind.COMMA) 1 else 0 }
             val tableTok = words.getOrNull(afterKw)
             val table = tableTok?.takeIf { it.type == TokType.WORD || it.type == TokType.QIDENT }?.text?.trim('"')
-            val label = table?.uppercase() ?: "the subquery"
+            val label = table?.uppercase() ?: Lang.m("the subquery", "la sous-requête")
             val on = words.indexOfFirst { it.isWord("ON", "USING") }
             val condition = if (on >= 0) text.substring(words[on].start, words.last().end) else ""
             parts += Part(a, b, kind, table, label, condition)

@@ -46,9 +46,9 @@ object Normalizer {
         val line = raw.substringBefore("--").trim()
         if (line.isEmpty()) return@mapIndexedNotNull null
         val parts = line.split("->", "→", "=>")
-        if (parts.size != 2) throw InputError("Line ${i + 1}: write a dependency as  a, b -> c  (one arrow).")
+        if (parts.size != 2) throw InputError(Lang.m("Line ${i + 1}: write a dependency as  a, b -> c  (one arrow).", "Ligne ${i + 1} : écrivez une dépendance sous la forme  a, b -> c  (une seule flèche)."))
         val lhs = list(parts[0]).toSet(); val rhs = list(parts[1]).toSet()
-        if (lhs.isEmpty() || rhs.isEmpty()) throw InputError("Line ${i + 1}: both sides of the arrow need at least one attribute.")
+        if (lhs.isEmpty() || rhs.isEmpty()) throw InputError(Lang.m("Line ${i + 1}: both sides of the arrow need at least one attribute.", "Ligne ${i + 1} : chaque côté de la flèche doit avoir au moins un attribut."))
         Fd(lhs, rhs)
     }
 
@@ -68,8 +68,8 @@ object Normalizer {
         val inFds = fds.flatMap { it.lhs + it.rhs }.distinct()
         val added = inFds.filter { it !in listed }
         val all = (listed + added)
-        if (all.isEmpty()) throw InputError("List the attributes of the relation, for example: num_cmd, date_cmd, num_cli")
-        if (all.size > 16) throw InputError("Up to 16 attributes, please: split the relation first.")
+        if (all.isEmpty()) throw InputError(Lang.m("List the attributes of the relation, for example: num_cmd, date_cmd, num_cli", "Listez les attributs de la relation, par exemple : num_cmd, date_cmd, num_cli"))
+        if (all.size > 16) throw InputError(Lang.m("Up to 16 attributes, please: split the relation first.", "16 attributs au maximum : découpez d'abord la relation."))
         val universe = all.toSet()
 
         val keys = candidateKeys(universe, fds)
@@ -81,18 +81,22 @@ object Normalizer {
         for (k in keys) if (k.size > 1) for (part in subsets(k).filter { it.isNotEmpty() && it.size < k.size }) {
             val dep = (closure(part, fds) - part).filter { it !in prime }.toSet()
             if (dep.isNotEmpty() && second.none { it.fd.lhs == part })
-                second += Violation(Fd(part, dep), "${names(dep)} depend${if (dep.size == 1) "s" else ""} on ${names(part)} alone, " +
-                    "which is only part of the key (${names(k)}).")
+                second += Violation(Fd(part, dep), Lang.m(
+                    "${names(dep)} depend${if (dep.size == 1) "s" else ""} on ${names(part)} alone, which is only part of the key (${names(k)}).",
+                    "${names(dep)} dépend${if (dep.size == 1) "" else "ent"} seulement de ${names(part)}, qui n'est qu'une partie de la clé (${names(k)})."))
         }
         // 3NF: X → A with X not a superkey and A not prime
         val third = cover.filter { f -> closure(f.lhs, fds) != universe && f.rhs.any { it !in prime } }.map { f ->
             val nonPrime = f.rhs.filter { it !in prime }.toSet()
-            Violation(f, "${names(f.lhs)} is not a key, and ${names(nonPrime)} ${if (nonPrime.size == 1) "is" else "are"} not part of a key" +
-                if (second.none { it.fd.lhs == f.lhs }) " (a transitive dependency through ${names(f.lhs)})." else ".")
+            Violation(f, Lang.m(
+                "${names(f.lhs)} is not a key, and ${names(nonPrime)} ${if (nonPrime.size == 1) "is" else "are"} not part of a key" +
+                    if (second.none { it.fd.lhs == f.lhs }) " (a transitive dependency through ${names(f.lhs)})." else ".",
+                "${names(f.lhs)} n'est pas une clé, et ${names(nonPrime)} ne ${if (nonPrime.size == 1) "fait" else "font"} pas partie d'une clé" +
+                    if (second.none { it.fd.lhs == f.lhs }) " (dépendance transitive via ${names(f.lhs)})." else "."))
         }
         // BCNF: every determinant must be a superkey
         val bc = cover.filter { f -> closure(f.lhs, fds) != universe }.map { f ->
-            Violation(f, "${names(f.lhs)} determines ${names(f.rhs)} but is not a key.")
+            Violation(f, Lang.m("${names(f.lhs)} determines ${names(f.rhs)} but is not a key.", "${names(f.lhs)} détermine ${names(f.rhs)} mais n'est pas une clé."))
         }
 
         return Analysis(all, fds, keys, prime, cover, second, third, bc, synthesize(universe, cover, keys), added)
