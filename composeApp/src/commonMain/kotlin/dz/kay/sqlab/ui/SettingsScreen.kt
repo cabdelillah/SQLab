@@ -105,7 +105,7 @@ fun SettingsScreen(app: AppState) {
 
         HorizontalDivider(Modifier.padding(vertical = 12.dp))
         Label("About")
-        Text("SQLab 1.0 · $platformName", fontWeight = FontWeight.SemiBold)
+        Text("SQLab 1.1 · $platformName", fontWeight = FontWeight.SemiBold)
         Text(tr("Designed by Abdelillah"), fontSize = 13.sp, fontStyle = FontStyle.Italic, color = colors.primary)
         Text(tr("Runs offline on SQLite, with Oracle behavior and error codes emulated. PL/SQL runs in a simulator that covers " +
                 "blocks, variables, %TYPE and %ROWTYPE, IF, CASE, loops, cursors, exceptions, procedures, functions and triggers. " +

@@ -263,7 +263,7 @@ private fun StatusBar(app: AppState) {
         if (tab != null) StatusText("Ln $line, Col $col", fg)
         StatusText(tr(if (app.settings.strictOracle) "Oracle: strict" else "Oracle: lenient"), fg)
         StatusText("UTF-8", fg)
-        StatusText("SQLab 1.0 · $platformName", fg)
+        StatusText("SQLab 1.1 · $platformName", fg)
     }
     HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.3f))
 }
