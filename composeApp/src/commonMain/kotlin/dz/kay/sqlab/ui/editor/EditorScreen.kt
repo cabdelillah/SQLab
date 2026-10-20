@@ -274,9 +274,14 @@ fun EditorScreen(app: AppState, files: FileActions) {
         val density = androidx.compose.ui.platform.LocalDensity.current
         val labelsPx = listOf(tr("Run"), tr("Run all")).sumOf { measurer.measure(it, labelStyle).size.width }
         // two labels + per button: padding 10+14, icon 18, gap 2; plus margins
-        val runButtonsWidth = with(density) { labelsPx.toDp() } + 100.dp
+        val runButtonsWidth = with(density) { labelsPx.toDp() } + 92.dp
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val undoInMenu = maxWidth < runButtonsWidth + 176.dp  // four 40dp icons + margins
+        // room left of the run buttons decides what stays visible: everything, then Find moves into ⋮,
+        // and only on very narrow screens do Undo/Redo follow it
+        val spare = maxWidth - runButtonsWidth
+        val findInMenu = spare < 176.dp       // four 40dp icons + margins
+        val undoInMenu = spare < 116.dp       // three 36dp icons + margins
+        val iconSize = if (findInMenu) 36.dp else 40.dp
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (app.running) {
                 FilledTonalButton(onClick = { app.cancelRun() }, Modifier.padding(4.dp)) {
@@ -285,7 +290,7 @@ fun EditorScreen(app: AppState, files: FileActions) {
             } else {
                 // ▶ one statement, ⏩ the whole script: both labelled so the difference is visible
                 // Settings decides which one is the big button; both are always there
-                val compact = androidx.compose.foundation.layout.PaddingValues(start = 10.dp, end = 14.dp)
+                val compact = androidx.compose.foundation.layout.PaddingValues(start = 8.dp, end = 12.dp)
                 val one: @Composable RowScope.() -> Unit = {
                     Icon(Icons.Filled.PlayArrow, null, Modifier.size(18.dp)); Spacer(Modifier.width(2.dp)); Text(tr("Run"), maxLines = 1)
                 }
@@ -299,12 +304,12 @@ fun EditorScreen(app: AppState, files: FileActions) {
             }
             Spacer(Modifier.weight(1f))
             if (!undoInMenu) {
-                IconButton(onClick = { tab.undo() }, enabled = tab.canUndo, modifier = Modifier.size(40.dp)) { Icon(Icons.AutoMirrored.Filled.Undo, "Undo") }
-                IconButton(onClick = { tab.redo() }, enabled = tab.canRedo, modifier = Modifier.size(40.dp)) { Icon(Icons.AutoMirrored.Filled.Redo, "Redo") }
+                IconButton(onClick = { tab.undo() }, enabled = tab.canUndo, modifier = Modifier.size(iconSize)) { Icon(Icons.AutoMirrored.Filled.Undo, "Undo") }
+                IconButton(onClick = { tab.redo() }, enabled = tab.canRedo, modifier = Modifier.size(iconSize)) { Icon(Icons.AutoMirrored.Filled.Redo, "Redo") }
             }
-            IconButton(onClick = { showFind = !showFind }, Modifier.size(40.dp)) { Icon(Icons.Filled.Search, "Find") }
+            if (!findInMenu) IconButton(onClick = { showFind = !showFind }, Modifier.size(iconSize)) { Icon(Icons.Filled.Search, "Find") }
             Box {
-                IconButton(onClick = { menu = true }, Modifier.size(40.dp)) { Icon(Icons.Filled.MoreVert, "More") }
+                IconButton(onClick = { menu = true }, Modifier.size(iconSize)) { Icon(Icons.Filled.MoreVert, "More") }
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
                     if (undoInMenu) {
                         DropdownMenuItem(text = { Text(tr("Undo")) }, enabled = tab.canUndo, leadingIcon = { Icon(Icons.AutoMirrored.Filled.Undo, null) },
@@ -312,6 +317,8 @@ fun EditorScreen(app: AppState, files: FileActions) {
                         DropdownMenuItem(text = { Text(tr("Redo")) }, enabled = tab.canRedo, leadingIcon = { Icon(Icons.AutoMirrored.Filled.Redo, null) },
                             onClick = { menu = false; tab.redo() })
                     }
+                    if (findInMenu) DropdownMenuItem(text = { Text(tr("Find and replace")) }, leadingIcon = { Icon(Icons.Filled.Search, null) },
+                        onClick = { menu = false; showFind = !showFind })
                     DropdownMenuItem(text = { Text(tr("Explain query")) }, leadingIcon = { Icon(Icons.Filled.Insights, null) }, onClick = {
                         menu = false; explainAt = tab.value.selection.start
                     })

@@ -3,6 +3,7 @@ package dz.kay.sqlab.ui
 /** French texts, keyed by the English text used in the code. */
 internal object French {
     val texts: Map<String, String> = mapOf(
+        "Find and replace" to "Rechercher et remplacer",
         "Undo" to "Annuler la saisie",
         "Redo" to "Rétablir",
         "From a table" to "Depuis une table",
