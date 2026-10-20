@@ -268,6 +268,15 @@ fun EditorScreen(app: AppState, files: FileActions) {
         }
 
         // ---------------------------------------------------------- toolbar
+        // Undo/Redo move into ⋮ when the labelled run buttons leave no room (French, large text)
+        val labelStyle = MaterialTheme.typography.labelLarge
+        val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val labelsPx = listOf(tr("Run"), tr("Run all")).sumOf { measurer.measure(it, labelStyle).size.width }
+        // two labels + per button: padding 10+14, icon 18, gap 2; plus margins
+        val runButtonsWidth = with(density) { labelsPx.toDp() } + 100.dp
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val undoInMenu = maxWidth < runButtonsWidth + 176.dp  // four 40dp icons + margins
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (app.running) {
                 FilledTonalButton(onClick = { app.cancelRun() }, Modifier.padding(4.dp)) {
@@ -289,12 +298,20 @@ fun EditorScreen(app: AppState, files: FileActions) {
                 OutlinedButton(onClick = { run(whole = !scriptFirst) }, contentPadding = compact, content = if (scriptFirst) one else all)
             }
             Spacer(Modifier.weight(1f))
-            IconButton(onClick = { tab.undo() }, enabled = tab.canUndo, modifier = Modifier.size(40.dp)) { Icon(Icons.AutoMirrored.Filled.Undo, "Undo") }
-            IconButton(onClick = { tab.redo() }, enabled = tab.canRedo, modifier = Modifier.size(40.dp)) { Icon(Icons.AutoMirrored.Filled.Redo, "Redo") }
+            if (!undoInMenu) {
+                IconButton(onClick = { tab.undo() }, enabled = tab.canUndo, modifier = Modifier.size(40.dp)) { Icon(Icons.AutoMirrored.Filled.Undo, "Undo") }
+                IconButton(onClick = { tab.redo() }, enabled = tab.canRedo, modifier = Modifier.size(40.dp)) { Icon(Icons.AutoMirrored.Filled.Redo, "Redo") }
+            }
             IconButton(onClick = { showFind = !showFind }, Modifier.size(40.dp)) { Icon(Icons.Filled.Search, "Find") }
             Box {
                 IconButton(onClick = { menu = true }, Modifier.size(40.dp)) { Icon(Icons.Filled.MoreVert, "More") }
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                    if (undoInMenu) {
+                        DropdownMenuItem(text = { Text(tr("Undo")) }, enabled = tab.canUndo, leadingIcon = { Icon(Icons.AutoMirrored.Filled.Undo, null) },
+                            onClick = { menu = false; tab.undo() })
+                        DropdownMenuItem(text = { Text(tr("Redo")) }, enabled = tab.canRedo, leadingIcon = { Icon(Icons.AutoMirrored.Filled.Redo, null) },
+                            onClick = { menu = false; tab.redo() })
+                    }
                     DropdownMenuItem(text = { Text(tr("Explain query")) }, leadingIcon = { Icon(Icons.Filled.Insights, null) }, onClick = {
                         menu = false; explainAt = tab.value.selection.start
                     })
@@ -323,6 +340,7 @@ fun EditorScreen(app: AppState, files: FileActions) {
                     DropdownMenuItem(text = { Text(tr("Close tab")) }, onClick = { menu = false; app.closeTab(app.activeTab) })
                 }
             }
+        }
         }
         AnimatedVisibility(app.running, enter = fadeIn(tween(120)), exit = fadeOut(tween(250))) {
             LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
