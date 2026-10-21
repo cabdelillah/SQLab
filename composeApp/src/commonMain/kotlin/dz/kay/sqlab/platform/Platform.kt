@@ -46,3 +46,7 @@ expect fun BackHandler(enabled: Boolean = true, onBack: () -> Unit)
 
 /** Two-letter language code of the device, like "fr" or "en". */
 expect fun deviceLanguage(): String
+
+/** Phone on its side: is the camera (cutout, Dynamic Island) on the right? The tab rail goes on the other side. */
+@androidx.compose.runtime.Composable
+expect fun cameraOnRight(): Boolean

@@ -72,3 +72,6 @@ actual fun rememberFileActions(): FileActions = remember {
 actual fun BackHandler(enabled: Boolean, onBack: () -> Unit) {}
 
 actual fun deviceLanguage(): String = java.util.Locale.getDefault().language
+
+@androidx.compose.runtime.Composable
+actual fun cameraOnRight(): Boolean = false

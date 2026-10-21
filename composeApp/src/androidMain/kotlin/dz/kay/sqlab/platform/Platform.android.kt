@@ -9,6 +9,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
@@ -89,3 +90,18 @@ actual fun BackHandler(enabled: Boolean, onBack: () -> Unit) =
     androidx.activity.compose.BackHandler(enabled, onBack)
 
 actual fun deviceLanguage(): String = java.util.Locale.getDefault().language
+
+@Composable
+actual fun cameraOnRight(): Boolean {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val dir = androidx.compose.ui.platform.LocalLayoutDirection.current
+    val cutout = androidx.compose.foundation.layout.WindowInsets.displayCutout
+    val left = cutout.getLeft(density, dir)
+    val right = cutout.getRight(density, dir)
+    if (left != right) return right > left
+    // no cutout inset: the device's top edge, where the camera is, follows the rotation
+    androidx.compose.ui.platform.LocalConfiguration.current
+    @Suppress("DEPRECATION")
+    val rotation = (LocalContext.current.getSystemService(Context.WINDOW_SERVICE) as android.view.WindowManager).defaultDisplay.rotation
+    return rotation == android.view.Surface.ROTATION_270
+}
