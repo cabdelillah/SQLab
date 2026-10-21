@@ -9,6 +9,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -108,6 +109,8 @@ fun DesignView(app: AppState, files: FileActions, goToEditor: () -> Unit) {
 
     BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
         val diagramHeight = maxHeight * 0.38f
+        // landscape phone: the diagram on the left, the forms on the right, both full height
+        val side = maxWidth > maxHeight && maxWidth >= 600.dp
         Column(Modifier.fillMaxSize()) {
             // ---- which design
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -148,13 +151,15 @@ fun DesignView(app: AppState, files: FileActions, goToEditor: () -> Unit) {
             }
 
             // ---- live diagram
-            Box(Modifier.fillMaxWidth().height(diagramHeight).padding(horizontal = 8.dp).clip(RoundedCornerShape(12.dp))
-                .border(1.dp, colors.outlineVariant, RoundedCornerShape(12.dp))) {
-                if (mcd.entities.isEmpty()) Text(tr("Add an entity below: the diagram draws itself as you type."),
-                    color = colors.outline, fontSize = 13.sp, modifier = Modifier.align(Alignment.Center).padding(24.dp))
-                else McdDiagram(mcd, emptyMap(), null, Modifier.fillMaxSize())
+            val diagram = @Composable { m: Modifier ->
+                Box(m.padding(horizontal = 8.dp).clip(RoundedCornerShape(12.dp))
+                    .border(1.dp, colors.outlineVariant, RoundedCornerShape(12.dp))) {
+                    if (mcd.entities.isEmpty()) Text(tr(if (side) "Add an entity: the diagram draws itself as you type." else "Add an entity below: the diagram draws itself as you type."),
+                        color = colors.outline, fontSize = 13.sp, modifier = Modifier.align(Alignment.Center).padding(24.dp))
+                    else McdDiagram(mcd, emptyMap(), null, Modifier.fillMaxSize())
+                }
             }
-
+            val forms = @Composable { m: Modifier -> Column(m) {
             // ---- tabs
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp).horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -222,6 +227,14 @@ fun DesignView(app: AppState, files: FileActions, goToEditor: () -> Unit) {
                     }
                 }
                 DesignTab.RESULT -> ResultTab(design, problems, Modifier.weight(1f), files, app, goToEditor)
+            }
+            } }
+            if (side) Row(Modifier.weight(1f).fillMaxWidth().padding(bottom = 8.dp)) {
+                diagram(Modifier.weight(1f).fillMaxHeight())
+                forms(Modifier.weight(1f).fillMaxHeight())
+            } else {
+                diagram(Modifier.fillMaxWidth().height(diagramHeight))
+                forms(Modifier.weight(1f).fillMaxWidth())
             }
         }
     }

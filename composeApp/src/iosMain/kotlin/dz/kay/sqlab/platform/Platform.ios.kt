@@ -3,6 +3,9 @@
 package dz.kay.sqlab.platform
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.remember
 import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ExperimentalForeignApi
@@ -134,3 +137,29 @@ actual fun BackHandler(enabled: Boolean, onBack: () -> Unit) {}
 
 actual fun deviceLanguage(): String =
     (NSLocale.preferredLanguages.firstOrNull() as? String)?.substringBefore('-') ?: "en"
+
+private fun islandOnRight(): Boolean {
+    val scene = UIApplication.sharedApplication.connectedScenes.firstOrNull() as? platform.UIKit.UIWindowScene
+    // interface landscape-left has the device's top, and the Dynamic Island, on the right
+    return scene?.interfaceOrientation == platform.UIKit.UIInterfaceOrientationLandscapeLeft
+}
+
+@Composable
+actual fun cameraOnRight(): Boolean {
+    var onRight by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(islandOnRight()) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    // a quarter turn changes the window size (and an orientation set by code sends no device notification)
+    val size = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize
+    androidx.compose.runtime.LaunchedEffect(size) { onRight = islandOnRight() }
+    // a half turn keeps the window size, so nothing else would recompose: listen for the rotation
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        val center = platform.Foundation.NSNotificationCenter.defaultCenter
+        val observer = center.addObserverForName(platform.UIKit.UIDeviceOrientationDidChangeNotification, null,
+            platform.Foundation.NSOperationQueue.mainQueue) { _ ->
+            // the interface turns a moment after the device
+            scope.launch { kotlinx.coroutines.delay(400); onRight = islandOnRight() }
+        }
+        onDispose { center.removeObserver(observer) }
+    }
+    return onRight
+}

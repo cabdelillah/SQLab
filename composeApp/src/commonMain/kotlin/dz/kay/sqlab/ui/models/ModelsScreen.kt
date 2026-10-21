@@ -106,6 +106,9 @@ fun ModelsScreen(app: AppState, files: FileActions, goToEditor: () -> Unit = {})
     // reload when the database or its schema changes (a table created, altered or dropped)
     LaunchedEffect(dbName, app.schema) { tables = dbName?.let { app.schemaOf(it) } ?: emptyList() }
 
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    // a phone on its side has little height: the pills say enough without the description line
+    val short = maxHeight < 420.dp
     Column(Modifier.fillMaxSize()) {
         // ---- header: MCD | MLD, then the database to convert
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
@@ -122,7 +125,7 @@ fun ModelsScreen(app: AppState, files: FileActions, goToEditor: () -> Unit = {})
                     }
                 }
             }
-            Text(tr(kind.full), fontSize = 12.sp, color = colors.outline, modifier = Modifier.padding(top = 6.dp))
+            if (!short) Text(tr(kind.full), fontSize = 12.sp, color = colors.outline, modifier = Modifier.padding(top = 6.dp))
         }
         HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.6f))
 
@@ -145,6 +148,7 @@ fun ModelsScreen(app: AppState, files: FileActions, goToEditor: () -> Unit = {})
             }
         }
     }
+}
 }
 
 @Composable

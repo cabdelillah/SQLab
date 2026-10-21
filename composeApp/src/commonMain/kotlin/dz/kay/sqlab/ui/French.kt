@@ -16,6 +16,7 @@ internal object French {
         "example_commandes" to "exemple_commandes",
         "Create database" to "Créer la base",
         "Add an entity below: the diagram draws itself as you type." to "Ajoutez une entité ci-dessous : le diagramme se dessine pendant que vous tapez.",
+        "Add an entity: the diagram draws itself as you type." to "Ajoutez une entité : le diagramme se dessine pendant que vous tapez.",
         "Add an entity" to "Ajouter une entité",
         "Create the entities first." to "Créez d'abord les entités.",
         "Add an association" to "Ajouter une association",

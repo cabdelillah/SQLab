@@ -51,6 +51,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
+import dz.kay.sqlab.platform.cameraOnRight
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.material3.ScaffoldDefaults
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -144,29 +152,25 @@ fun App() {
                     }
                 }
             }
-        } else
+        } else {
+        // a phone turned sideways: the bottom bar would eat the little height there is, so a side rail
+        val landscape = maxWidth > maxHeight && maxHeight < 600.dp
+        val showNav = !imeVisible && !settingsOpen
+        // Practice is beta: only in the bar when turned on in Settings
+        val navScreens = Screen.entries.filter { it != Screen.PRACTICE || app.settings.showPractice }
+        fun go(s: Screen) { settingsOpen = false; screen = s; if (s != Screen.EDITOR) app.saveAll() }
         Scaffold(
             snackbarHost = { SnackbarHost(snackbar) },
+            // in landscape the rail and the content each take the cutout on their own side (below)
+            contentWindowInsets = ScaffoldDefaults.contentWindowInsets,
             bottomBar = {
-                if (!imeVisible && !settingsOpen) {
+                if (showNav && !landscape) {
                     NavigationBar {
-                        // Practice is beta: only in the bar when turned on in Settings
-                        Screen.entries.filter { it != Screen.PRACTICE || app.settings.showPractice }.forEach { s ->
+                        navScreens.forEach { s ->
                             NavigationBarItem(
                                 selected = screen == s,
-                                onClick = { settingsOpen = false; screen = s; if (s != Screen.EDITOR) app.saveAll() },
-                                icon = {
-                                    // Practice is experimental for now: a small Beta badge says so
-                                    BadgedBox(badge = { if (s == Screen.PRACTICE) Badge(containerColor = MaterialTheme.colorScheme.tertiary) { Text(tr("Beta"), fontSize = 9.sp, maxLines = 1, softWrap = false) } }) {
-                                        Icon(when (s) {
-                                            Screen.EDITOR -> Icons.Filled.Code
-                                            Screen.SCHEMA -> Icons.Filled.TableChart
-                                            Screen.FILES -> Icons.Filled.Folder
-                                            Screen.MODELS -> Icons.Filled.AccountTree
-                                            Screen.PRACTICE -> Icons.Filled.School
-                                        }, null)
-                                    }
-                                },
+                                onClick = { go(s) },
+                                icon = { NavIcon(s) },
                                 label = { Text(tr(s.label)) },
                             )
                         }
@@ -174,7 +178,29 @@ fun App() {
                 }
             },
         ) { padding ->
-            Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
+            // the rail sits away from the camera, at the hand's end of the phone
+            val railRight = landscape && !cameraOnRight()
+            val rail: @Composable () -> Unit = {
+                if (showNav && landscape) {
+                    NavigationRail(windowInsets = WindowInsets.displayCutout.only(if (railRight) WindowInsetsSides.Right else WindowInsetsSides.Left)) {
+                        Spacer(Modifier.weight(1f))
+                        navScreens.forEach { s ->
+                            NavigationRailItem(selected = screen == s, onClick = { go(s) }, icon = { NavIcon(s) }, label = { Text(tr(s.label)) })
+                        }
+                        Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+            // the content keeps clear of the cutout on the sides the rail doesn't cover
+            val contentSides = when {
+                !landscape -> null
+                !(showNav) -> WindowInsetsSides.Horizontal
+                railRight -> WindowInsetsSides.Left
+                else -> WindowInsetsSides.Right
+            }
+            Row(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
+            if (!railRight) rail()
+            Column(Modifier.weight(1f).fillMaxHeight().let { m -> contentSides?.let { m.windowInsetsPadding(WindowInsets.displayCutout.only(it)) } ?: m }) {
                 TopBar(app, settingsOpen, onSettings = { settingsOpen = !settingsOpen })
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     if (!app.ready) {
@@ -206,6 +232,9 @@ fun App() {
                     }
                 }
             }
+            if (railRight) rail()
+            }
+        }
         }
         }
         // the guide sits over everything, bottom bar included
@@ -213,6 +242,20 @@ fun App() {
             Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) { Onboarding(app) }
         }
         }
+    }
+}
+
+/** A tab's icon; Practice is experimental for now, and a small Beta badge says so. */
+@Composable
+private fun NavIcon(s: Screen) {
+    BadgedBox(badge = { if (s == Screen.PRACTICE) Badge(containerColor = MaterialTheme.colorScheme.tertiary) { Text(tr("Beta"), fontSize = 9.sp, maxLines = 1, softWrap = false) } }) {
+        Icon(when (s) {
+            Screen.EDITOR -> Icons.Filled.Code
+            Screen.SCHEMA -> Icons.Filled.TableChart
+            Screen.FILES -> Icons.Filled.Folder
+            Screen.MODELS -> Icons.Filled.AccountTree
+            Screen.PRACTICE -> Icons.Filled.School
+        }, null)
     }
 }
 

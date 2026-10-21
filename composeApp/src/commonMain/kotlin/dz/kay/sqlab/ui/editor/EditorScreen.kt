@@ -41,6 +41,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -440,7 +441,63 @@ fun EditorScreen(app: AppState, files: FileActions) {
                 if (showPanel) tween(320, easing = FastOutSlowInEasing) else snap(),
                 label = "reveal",
             )
-            Column(Modifier.fillMaxSize()) {
+            val colors = MaterialTheme.colorScheme
+            // landscape phone: results beside the code, where there is room, instead of under it
+            val side = maxWidth > maxHeight && maxWidth >= 600.dp
+            val totalWidth = maxWidth
+            val onExplainLine: (Int) -> Unit = { line ->
+                // start of that line in the script
+                val text = tab.value.text
+                var off = 0; var l = 1
+                while (l < line && off < text.length) { if (text[off] == '\n') l++; off++ }
+                explainAt = off
+            }
+            val onToggleMax = { panelFraction = if (panelFraction >= MAX_PANEL) DEFAULT_PANEL else MAX_PANEL }
+            if (side) Row(Modifier.fillMaxSize()) {
+                CodeEditor(
+                    value = tab.value,
+                    onValueChange = { nv -> tab.edit(nv); app.onEdited(tab) },
+                    modifier = if (showPanel) Modifier.fillMaxHeight().width(totalWidth * (1f - shownFraction * reveal)) else Modifier.fillMaxHeight().weight(1f),
+                    fontSize = settings.fontSize,
+                    lineNumbers = settings.lineNumbers,
+                    errorLines = errorLines,
+                    problemLines = problemLines,
+                    search = if (showFind) findText else "",
+                    autoIndent = settings.autoIndent,
+                    autoClose = settings.autoClose,
+                    focusRequester = focus,
+                    onShortcut = ::shortcut,
+                    flashRange = tab.runRange,
+                    flashKey = if (tab.recent(tab.runAt, 1500)) tab.runCount else 0,
+                )
+                if (showPanel) {
+                    // vertical grip: drag sideways to share the width
+                    Box(
+                        Modifier.fillMaxHeight().width(12.dp).background(colors.surfaceContainer).pointerInput(totalWidth) {
+                            detectHorizontalDragGestures(
+                                onDragStart = { dragging = true },
+                                onDragEnd = { dragging = false },
+                                onDragCancel = { dragging = false },
+                            ) { _, dx ->
+                                panelFraction = (panelFraction - dx / totalWidth.toPx()).coerceIn(MIN_PANEL, MAX_PANEL)
+                            }
+                        },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(Modifier.width(4.dp).height(32.dp).clip(RoundedCornerShape(2.dp)).background(colors.outlineVariant))
+                    }
+                    BottomPanel(
+                        app, tab, files, panel, { panel = it },
+                        maximized = panelFraction >= MAX_PANEL,
+                        entryDelay = entryDelay,
+                        onExplainLine = onExplainLine,
+                        onToggleMax = onToggleMax,
+                        dragModifier = Modifier,
+                        modifier = Modifier.fillMaxHeight().weight(1f),
+                        grip = false,
+                    )
+                }
+            } else Column(Modifier.fillMaxSize()) {
                 CodeEditor(
                     value = tab.value,
                     onValueChange = { nv -> tab.edit(nv); app.onEdited(tab) },
@@ -465,14 +522,8 @@ fun EditorScreen(app: AppState, files: FileActions) {
                         app, tab, files, panel, { panel = it },
                         maximized = panelFraction >= MAX_PANEL,
                         entryDelay = entryDelay,
-                        onExplainLine = { line ->
-                            // start of that line in the script
-                            val text = tab.value.text
-                            var off = 0; var l = 1
-                            while (l < line && off < text.length) { if (text[off] == '\n') l++; off++ }
-                            explainAt = off
-                        },
-                        onToggleMax = { panelFraction = if (panelFraction >= MAX_PANEL) DEFAULT_PANEL else MAX_PANEL },
+                        onExplainLine = onExplainLine,
+                        onToggleMax = onToggleMax,
                         dragModifier = Modifier.pointerInput(total) {
                             detectVerticalDragGestures(
                                 onDragStart = { dragging = true },
@@ -591,16 +642,18 @@ private fun BottomPanel(
     onToggleMax: () -> Unit,
     dragModifier: Modifier,
     modifier: Modifier,
+    /** The horizontal grab bar; off when the panel sits beside the code with its own grip. */
+    grip: Boolean = true,
 ) {
     val colors = MaterialTheme.colorScheme
     val r = tab.result
     Column(modifier.background(colors.surface)) {
         // ---- header: grab bar + panel pills + maximize; drag anywhere on it to resize
         Column(dragModifier.fillMaxWidth().background(colors.surfaceContainer)) {
-            Box(Modifier.fillMaxWidth().padding(top = 5.dp), contentAlignment = Alignment.Center) {
+            if (grip) Box(Modifier.fillMaxWidth().padding(top = 5.dp), contentAlignment = Alignment.Center) {
                 Box(Modifier.width(32.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(colors.outlineVariant))
             }
-            Row(Modifier.fillMaxWidth().padding(start = 6.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(start = 6.dp, top = if (grip) 0.dp else 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                     Panel.entries.forEach { p ->
                         val count = when (p) {
