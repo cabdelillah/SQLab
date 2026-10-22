@@ -168,6 +168,18 @@ class SqlTranslator(private val ctx: SqlContext) {
         val (args, after) = readArgs(s, k + 1, to)
         val a = args.map { tr(it) }
         fun need(n: Int) { if (a.size < n) throw OraException(909, "invalid number of arguments", "$name needs at least $n argument(s).") }
+        // LISTAGG(x, sep) WITHIN GROUP (ORDER BY …): SQLite 3.44+ has group_concat(x, sep ORDER BY …)
+        if (name == "LISTAGG") {
+            need(1)
+            val sep = a.getOrNull(1) ?: "''"
+            if (peek(s, after, to)?.isWord("WITHIN") == true && peek(s, after + 1, to)?.isWord("GROUP") == true && peek(s, after + 2, to)?.isOp("(") == true) {
+                val (order, end) = readArgs(s, after + 2, to)
+                out.add("group_concat(${a[0]}, $sep ${order.joinToString(", ") { tr(it) }})")
+                return end
+            }
+            out.add("group_concat(${a[0]}, $sep)")
+            return after
+        }
         val result: String? = when (name) {
             "NVL" -> { need(2); "IFNULL(${a[0]}, ${a[1]})" }
             "NVL2" -> { need(3); "(CASE WHEN (${a[0]}) IS NOT NULL THEN ${a[1]} ELSE ${a[2]} END)" }

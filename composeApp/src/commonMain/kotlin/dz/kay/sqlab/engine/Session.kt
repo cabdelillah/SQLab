@@ -277,8 +277,10 @@ class Session(val conn: SqlConnection) : SqlContext {
      * Executes one SQL statement. [binds] fill ?1, ?2… placeholders (used by PL/SQL).
      * Returns rows for queries, or a feedback message.
      */
-    fun executeStatement(sig0: List<Tok>, binds0: List<Any?>, topLevel: Boolean = false): SqlOutcome {
-        if (sig0.isEmpty()) return SqlOutcome()
+    fun executeStatement(sigIn: List<Tok>, binds0: List<Any?>, topLevel: Boolean = false): SqlOutcome {
+        if (sigIn.isEmpty()) return SqlOutcome()
+        // Oracle's a.x = b.x(+) becomes LEFT JOIN … ON, which SQLite understands
+        val sig0 = ForUpdate.strip(OuterJoins.rewrite(sigIn) { columnsOf(it) })
         val w = sig0[0].upper
         if (w == "SELECT" || w == "WITH" || w == "INSERT" || w == "UPDATE" || w == "DELETE" || w == "(") {
             val m = FunctionMaterializer(this)
@@ -290,6 +292,29 @@ class Session(val conn: SqlConnection) : SqlContext {
             }
         }
         return executeStatementInner(sig0, binds0)
+    }
+
+    /** Users, roles and privileges: checked like Oracle, answered like Oracle, but there is only one user. */
+    private fun dcl(sig: List<Tok>): SqlOutcome {
+        val w0 = sig[0].upper
+        val name = sig.getOrNull(2)?.text?.uppercase() ?: throw OraException(922, "missing or invalid option")
+        if (w0 == "GRANT" || w0 == "REVOKE") {
+            val to = sig.indexOfFirst { it.isWord(if (w0 == "GRANT") "TO" else "FROM") }
+            if (to < 0) throw OraException(905, "missing keyword",
+                if (w0 == "GRANT") "Write GRANT privilege ON table TO user." else "Write REVOKE privilege ON table FROM user.")
+            // an object privilege names a table or view that must exist
+            val on = sig.indexOfFirst { it.isWord("ON") }
+            if (on in 0 until to) {
+                val obj = sig.getOrNull(on + 1)?.text ?: ""
+                if (columnsOf(obj) == null) throw OraException(942, "table or view does not exist", "There's no table or view called ${obj.uppercase()}.")
+            }
+            return SqlOutcome(message = if (w0 == "GRANT") "Grant succeeded." else "Revoke succeeded.")
+        }
+        val kind = if (sig[1].isWord("USER")) "User" else "Role"
+        val verb = when (w0) { "CREATE" -> "created"; "ALTER" -> "altered"; else -> "dropped" }
+        if (kind == "User" && w0 == "CREATE" && sig.none { it.isWord("IDENTIFIED") })
+            throw OraException(922, "missing or invalid option", "Write CREATE USER $name IDENTIFIED BY password.")
+        return SqlOutcome(message = "$kind $name $verb.")
     }
 
     // ------------------------------------------------------------------ transactions
@@ -366,7 +391,8 @@ class Session(val conn: SqlConnection) : SqlContext {
                     val n = TriggerDml(this).run(sig, binds)
                     SqlOutcome(changed = n, message = rowsMsg(n, when (w0) { "INSERT" -> "inserted"; "UPDATE" -> "updated"; else -> "deleted" }))
                 }
-                w0 == "MERGE" -> throw OraException(0, "MERGE isn't supported by SQLab yet", "Write it as an UPDATE followed by an INSERT.")
+                w0 == "MERGE" -> Merge(this).run(sig, binds)
+                OracleChecks.isDcl(sig) -> dcl(sig)
                 w0 == "CREATE" -> create(sig, binds)
                 w0 == "DROP" -> drop(sig)
                 w0 == "ALTER" && w1 == "TABLE" -> { AlterTable(this).run(sig); invalidateSchema(); SqlOutcome(message = "Table ${sig[2].text.uppercase()} altered.") }

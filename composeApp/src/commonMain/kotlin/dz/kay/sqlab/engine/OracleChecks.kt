@@ -24,6 +24,14 @@ class OracleChecks(
         "RANDOM" to "DBMS_RANDOM.VALUE", "CHARINDEX" to "INSTR", "LEN" to "LENGTH", "ISNULL" to "NVL",
         "NOW" to "SYSDATE", "GETDATE" to "SYSDATE", "SUBSTRING" to "SUBSTR", "UCASE" to "UPPER", "LCASE" to "LOWER",
     )
+    companion object {
+        /** GRANT, REVOKE, CREATE/ALTER/DROP USER or ROLE. */
+        fun isDcl(sig: List<Tok>): Boolean {
+            val w0 = sig.firstOrNull() ?: return false
+            return w0.isWord("GRANT", "REVOKE") || (w0.isWord("CREATE", "ALTER", "DROP") && sig.getOrNull(1)?.isWord("USER", "ROLE") == true)
+        }
+    }
+
     private val aggregates = setOf("COUNT", "SUM", "AVG", "MIN", "MAX", "STDDEV", "VARIANCE", "LISTAGG", "MEDIAN")
     private val nonColumnWords = setOf(
         "CASE", "WHEN", "THEN", "ELSE", "END", "AND", "OR", "NOT", "NULL", "IS", "IN", "LIKE", "BETWEEN", "DISTINCT",
@@ -49,6 +57,13 @@ class OracleChecks(
         if (first.isWord("PRAGMA")) {
             err(first, OraException(900, "invalid SQL statement",
                 "PRAGMA is SQLite only. Oracle (and SQLab) always check foreign keys, so just remove this line."))
+            return out
+        }
+
+        // users, roles and privileges: accepted, but SQLab has a single user
+        if (isDcl(sig)) {
+            info(first, Lang.m("SQLab has a single user, so users, roles and privileges are accepted but not enforced.",
+                "SQLab n'a qu'un seul utilisateur : les utilisateurs, rôles et privilèges sont acceptés mais pas appliqués."))
             return out
         }
 
@@ -252,7 +267,8 @@ class OracleChecks(
             while (j < sig.size) {
                 if (d[j] < depth) break
                 val t = sig[j]
-                if (d[j] == depth && t.type == TokType.WORD && t.upper in clauseWords) {
+                // LISTAGG(…) WITHIN GROUP (…) is not a GROUP BY
+                if (d[j] == depth && t.type == TokType.WORD && t.upper in clauseWords && !(t.upper == "GROUP" && sig[j - 1].isWord("WITHIN"))) {
                     if (t.upper in setOf("UNION", "INTERSECT", "MINUS", "EXCEPT")) break
                     if (!clauses.containsKey(t.upper)) clauses[t.upper] = j
                 }
@@ -321,6 +337,17 @@ class OracleChecks(
                     j++
                 }
                 k = j + 1
+                // LISTAGG(…) WITHIN GROUP (ORDER BY …) belongs to the aggregate too
+                if (item.getOrNull(k)?.isWord("WITHIN") == true && item.getOrNull(k + 1)?.isWord("GROUP") == true && item.getOrNull(k + 2)?.isOp("(") == true) {
+                    var depth = 0
+                    var e = k + 2
+                    while (e < item.size) {
+                        if (item[e].isOp("(")) depth++
+                        if (item[e].isOp(")")) { depth--; if (depth == 0) break }
+                        e++
+                    }
+                    k = e + 1
+                }
                 continue
             }
             if ((t.type == TokType.WORD || t.type == TokType.QIDENT) && next?.isOp("(") != true && t.upper !in nonColumnWords) {
@@ -330,6 +357,26 @@ class OracleChecks(
             k++
         }
         return refs
+    }
+
+    /** The item without its subqueries: COUNT(*) inside (SELECT COUNT(*) …) belongs to the subquery, not to this SELECT. */
+    private fun withoutSubqueries(item: List<Tok>): List<Tok> {
+        val out = ArrayList<Tok>()
+        var k = 0
+        while (k < item.size) {
+            if (item[k].isOp("(") && item.getOrNull(k + 1)?.isWord("SELECT", "WITH") == true) {
+                var depth = 0
+                while (k < item.size) {
+                    if (item[k].isOp("(")) depth++
+                    if (item[k].isOp(")")) { depth--; if (depth == 0) break }
+                    k++
+                }
+                k++
+                continue
+            }
+            out += item[k]; k++
+        }
+        return out
     }
 
     private fun hasAggregate(item: List<Tok>) = item.withIndex().any { (k, t) ->
@@ -360,7 +407,7 @@ class OracleChecks(
             var listStart = s.start + 1
             while (listStart < sig.size && sig[listStart].isWord("DISTINCT", "ALL", "UNIQUE")) listStart++
             val listEnd = s.clauses["INTO"]?.takeIf { it < fromIdx } ?: fromIdx
-            val items = splitTop(sig, listStart, listEnd, s.depth, d).map { stripAlias(it) }
+            val items = splitTop(sig, listStart, listEnd, s.depth, d).map { withoutSubqueries(stripAlias(it)) }
             if (items.any { item -> item.any { it.isWord("OVER") } }) continue
             val groupIdx = s.clauses["GROUP"]
             val anyAgg = items.any { hasAggregate(it) }
