@@ -5,6 +5,12 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import dz.kay.sqlab.ui.Mono
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -180,6 +186,11 @@ fun CodeEditor(
     /** What the last run covered; a new [flashKey] plays the sweep over [flashRange]. */
     flashRange: IntRange? = null,
     flashKey: Int = 0,
+    /** Suggestions to show in a popup at the cursor (desktop, hardware keyboards); null hides it. */
+    completion: List<dz.kay.sqlab.engine.Suggestion>? = null,
+    onAcceptCompletion: (dz.kay.sqlab.engine.Suggestion) -> Unit = {},
+    onDismissCompletion: () -> Unit = {},
+    onRequestCompletion: () -> Unit = {},
 ) {
     val colors = LocalEditorColors.current
     val vScroll = rememberScrollState()
@@ -192,6 +203,8 @@ fun CodeEditor(
     val measurer = rememberTextMeasurer()
     val lineCount = value.text.count { it == '\n' } + 1
     val gutterWidth = with(density) { (lineCount.toString().length.coerceAtLeast(2) * fontSize * 0.62f + 18).dp }
+    var picked by remember(completion) { mutableStateOf(0) }
+    val popup = completion?.takeIf { it.isNotEmpty() }
 
     // run flash: a band sweeps down over the statement that ran, then fades
     val sweep = remember { Animatable(1f) }
@@ -257,7 +270,16 @@ fun CodeEditor(
                     .onPreviewKeyEvent { e ->
                         if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                         val mod = e.isCtrlPressed || e.isMetaPressed
+                        // the suggestion popup takes the arrows, Enter, Tab and Esc while it's open
+                        if (popup != null) when (e.key) {
+                            Key.DirectionDown -> { picked = (picked + 1) % popup.size; return@onPreviewKeyEvent true }
+                            Key.DirectionUp -> { picked = (picked - 1 + popup.size) % popup.size; return@onPreviewKeyEvent true }
+                            Key.Enter, Key.NumPadEnter, Key.Tab -> if (!mod) { onAcceptCompletion(popup[picked.coerceIn(0, popup.lastIndex)]); return@onPreviewKeyEvent true }
+                            Key.Escape -> { onDismissCompletion(); return@onPreviewKeyEvent true }
+                            else -> {}
+                        }
                         when {
+                            mod && e.key == Key.Spacebar -> { onRequestCompletion(); true }
                             mod && e.key == Key.Enter -> onShortcut(if (e.isShiftPressed) "runScript" else "run")
                             e.key == Key.F5 -> onShortcut("runScript")
                             mod && e.key == Key.Z -> onShortcut(if (e.isShiftPressed) "redo" else "undo")
@@ -303,7 +325,7 @@ fun CodeEditor(
                             drawRect(colors.errorLine, topLeft = Offset(-10.dp.toPx(), t), size = Size(size.width + 22.dp.toPx(), b - t))
                         }
                     }
-                val field: @Composable (Modifier) -> Unit = { m ->
+                val field: @Composable (Modifier) -> Unit = { m -> Box {
                     BasicTextField(
                         value = value,
                         onValueChange = { nv -> onValueChange(smartEdit(value, nv, autoIndent, autoClose)) },
@@ -319,13 +341,60 @@ fun CodeEditor(
                             keyboardType = KeyboardType.Ascii,
                         ),
                     )
-                }
+                    // under the cursor, like an IDE; the editor keeps the focus
+                    val l = layout
+                    if (popup != null && l != null) {
+                        val caret = value.selection.end.coerceIn(0, l.layoutInput.text.length)
+                        val r = l.getCursorRect(caret)
+                        val pad = with(density) { 10.dp.roundToPx() }
+                        val top = with(density) { 8.dp.roundToPx() }
+                        androidx.compose.ui.window.Popup(
+                            offset = androidx.compose.ui.unit.IntOffset(r.left.toInt() + pad - with(density) { 8.dp.roundToPx() }, r.bottom.toInt() + top + 2),
+                            properties = androidx.compose.ui.window.PopupProperties(focusable = false),
+                            onDismissRequest = onDismissCompletion,
+                        ) { CompletionPopup(popup, picked.coerceIn(0, popup.lastIndex), onAcceptCompletion) }
+                    }
+                } }
                 if (wrap) {
                     field(fieldModifier.fillMaxWidth())
                 } else {
                     Box(Modifier.horizontalScroll(hScroll)) {
                         field(fieldModifier.widthIn(min = viewportWidth - gutterWidth))
                     }
+                }
+            }
+        }
+    }
+}
+
+/** The suggestion list under the cursor: name, then what it is (column of which table, keyword…). */
+@Composable
+private fun CompletionPopup(items: List<dz.kay.sqlab.engine.Suggestion>, picked: Int, onPick: (dz.kay.sqlab.engine.Suggestion) -> Unit) {
+    val colors = androidx.compose.material3.MaterialTheme.colorScheme
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    LaunchedEffect(picked) { list.animateScrollToItem((picked - 3).coerceAtLeast(0)) }
+    androidx.compose.material3.Surface(
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
+        color = colors.surfaceContainerHigh,
+        shadowElevation = 8.dp,
+        border = androidx.compose.foundation.BorderStroke(1.dp, colors.outlineVariant),
+        modifier = Modifier.widthIn(min = 220.dp, max = 360.dp).heightIn(max = 260.dp),
+    ) {
+        androidx.compose.foundation.lazy.LazyColumn(state = list, contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 4.dp)) {
+            items(items.size) { i ->
+                val s = items[i]
+                val on = i == picked
+                Row(
+                    Modifier.fillMaxWidth().background(if (on) colors.secondaryContainer else Color.Transparent)
+                        .clickable { onPick(s) }.padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    androidx.compose.material3.Text(s.label, fontFamily = Mono, fontSize = 13.sp, maxLines = 1,
+                        color = if (on) colors.onSecondaryContainer else colors.onSurface, modifier = Modifier.weight(1f))
+                    androidx.compose.material3.Text(
+                        if (s.detail.isNotEmpty()) "${s.kind} · ${s.detail.lowercase()}" else s.kind,
+                        fontSize = 11.sp, color = colors.outline, maxLines = 1, modifier = Modifier.padding(start = 12.dp),
+                    )
                 }
             }
         }

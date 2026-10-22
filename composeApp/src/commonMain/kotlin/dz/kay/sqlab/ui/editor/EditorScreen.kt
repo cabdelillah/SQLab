@@ -195,11 +195,32 @@ fun EditorScreen(app: AppState, files: FileActions) {
         // a squeezed panel hides the rows the user just asked for
         if (panelFraction < DEFAULT_PANEL) panelFraction = DEFAULT_PANEL
     }
+    // the popup at the cursor (no on-screen keyboard: desktop, hardware keyboards) opens as you type,
+    // not when you click into a word, and not again right after a suggestion is inserted
+    var popupOpen by remember { mutableStateOf(false) }
+    var lastText by remember { mutableStateOf<String?>(null) }
+    var justAccepted by remember { mutableStateOf(false) }
     // suggestions follow the cursor
     LaunchedEffect(tab?.value?.text, tab?.value?.selection) {
         val t = tab ?: return@LaunchedEffect
         delay(120)
         suggestions = if (t.value.selection.collapsed) app.completion(t.value.text, t.value.selection.start) else null
+        val typed = lastText != null && t.value.text != lastText
+        lastText = t.value.text
+        popupOpen = typed && !justAccepted
+        justAccepted = false
+    }
+    fun accept(s: Suggestion) {
+        val t = tab ?: return
+        val range = suggestions?.first ?: return
+        val v = t.value
+        val start = range.first.coerceIn(0, v.text.length)
+        val end = (range.last + 1).coerceIn(start, v.text.length)
+        val nt = v.text.substring(0, start) + s.insert + v.text.substring(end)
+        justAccepted = true
+        popupOpen = false
+        t.edit(TextFieldValue(nt, TextRange(start + s.insert.length)))
+        app.onEdited(t)
     }
 
     val keyboard = LocalSoftwareKeyboardController.current
@@ -469,6 +490,10 @@ fun EditorScreen(app: AppState, files: FileActions) {
                     onShortcut = ::shortcut,
                     flashRange = tab.runRange,
                     flashKey = if (tab.recent(tab.runAt, 1500)) tab.runCount else 0,
+                    completion = if (!imeVisible && popupOpen) suggestions?.second else null,
+                    onAcceptCompletion = ::accept,
+                    onDismissCompletion = { popupOpen = false },
+                    onRequestCompletion = { popupOpen = true },
                 )
                 if (showPanel) {
                     // vertical grip: drag sideways to share the width
@@ -513,6 +538,10 @@ fun EditorScreen(app: AppState, files: FileActions) {
                     onShortcut = ::shortcut,
                     flashRange = tab.runRange,
                     flashKey = if (tab.recent(tab.runAt, 1500)) tab.runCount else 0,
+                    completion = if (!imeVisible && popupOpen) suggestions?.second else null,
+                    onAcceptCompletion = ::accept,
+                    onDismissCompletion = { popupOpen = false },
+                    onRequestCompletion = { popupOpen = true },
                 )
                 if (imeVisible) {
                     KeyboardBars(app, tab, suggestions)
@@ -608,7 +637,8 @@ private fun KeyboardBars(app: AppState, tab: EditorTab, suggestions: Pair<IntRan
                         Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(s.label, fontFamily = Mono, fontSize = 14.sp)
                             Spacer(Modifier.width(6.dp))
-                            Text(s.kind, fontSize = 10.sp, color = colors.outline, maxLines = 1, softWrap = false)
+                            Text(if (s.detail.isNotEmpty()) "${s.kind} · ${s.detail.lowercase()}" else s.kind,
+                                fontSize = 10.sp, color = colors.outline, maxLines = 1, softWrap = false)
                         }
                     }
                 }

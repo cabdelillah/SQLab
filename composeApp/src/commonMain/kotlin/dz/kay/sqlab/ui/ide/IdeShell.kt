@@ -1,5 +1,6 @@
 package dz.kay.sqlab.ui.ide
 
+import dz.kay.sqlab.platform.APP_VERSION
 import androidx.compose.animation.AnimatedVisibility
 import dz.kay.sqlab.ui.tr
 import androidx.compose.animation.animateColorAsState
@@ -263,7 +264,7 @@ private fun StatusBar(app: AppState) {
         if (tab != null) StatusText("Ln $line, Col $col", fg)
         StatusText(tr(if (app.settings.strictOracle) "Oracle: strict" else "Oracle: lenient"), fg)
         StatusText("UTF-8", fg)
-        StatusText("SQLab 1.1 · $platformName", fg)
+        StatusText("SQLab $APP_VERSION · $platformName", fg)
     }
     HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.3f))
 }
