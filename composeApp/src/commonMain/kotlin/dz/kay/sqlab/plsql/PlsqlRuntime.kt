@@ -28,6 +28,8 @@ class CursorState {
     var index = 0
     var rowcount = 0
     var found: Boolean? = null
+    /** For a cursor declared FOR UPDATE: the rowid of each row, for WHERE CURRENT OF. */
+    var rowids: List<Any?> = emptyList()
 }
 
 class CursorDef(val decl: CursorDecl, val scope: Scope) { val state = CursorState() }
@@ -866,8 +868,13 @@ class PlsqlRuntime(private val session: Session) {
             inner.vars[p.name] = Var(p.name, resolveType(p.type, inner, line), v, false)
         }
         strictCheck(c.decl.sql)
-        val (sql, binds) = prepareSql(c.decl.sql, inner, line)
-        return session.executeStatement(sql, binds).rows ?: dz.kay.sqlab.engine.RowSet.EMPTY
+        val forUpdate = dz.kay.sqlab.engine.ForUpdate.has(c.decl.sql)
+        val (sql, binds) = prepareSql(if (forUpdate) dz.kay.sqlab.engine.ForUpdate.withRowid(c.decl.sql) else c.decl.sql, inner, line)
+        val rs = session.executeStatement(sql, binds).rows ?: dz.kay.sqlab.engine.RowSet.EMPTY
+        if (!forUpdate) { c.state.rowids = emptyList(); return rs }
+        // the rowid travels beside the rows, not in them: %ROWTYPE and FETCH see the query's own columns
+        c.state.rowids = rs.rows.map { it.last() }
+        return dz.kay.sqlab.engine.RowSet(rs.columns.dropLast(1), rs.rows.map { it.dropLast(1) })
     }
 
     private fun fetch(s: FetchStmt, scope: Scope) {
@@ -1015,7 +1022,7 @@ class PlsqlRuntime(private val session: Session) {
 
     private fun execSql(s: SqlStmt, scope: Scope) {
         strictCheck(s.toks)
-        val (sql, binds) = prepareSql(s.toks, scope, s.line)
+        val (sql, binds) = prepareSql(currentOf(s.toks, scope, s.line), scope, s.line)
         val outcome = session.executeStatement(sql, binds)
         if (s.into != null) {
             val rows = outcome.rows ?: dz.kay.sqlab.engine.RowSet.EMPTY
@@ -1027,6 +1034,24 @@ class PlsqlRuntime(private val session: Session) {
             sqlRowcount = outcome.changed
             sqlFound = outcome.changed > 0
         }
+    }
+
+    /** UPDATE/DELETE … WHERE CURRENT OF c: the row the cursor fetched last, found by its rowid. */
+    private fun currentOf(toks: List<Tok>, scope: Scope, line: Int): List<Tok> {
+        val at = toks.indices.firstOrNull { toks[it].isWord("CURRENT") && toks.getOrNull(it + 1)?.isWord("OF") == true } ?: return toks
+        val name = toks.getOrNull(at + 2)?.upper ?: throw PlsqlRaise(OraException(103, "Encountered the symbol \"end-of-statement\"", prefix = "PLS"), null, line)
+        val c = scope.findCursor(name) ?: throw PlsqlRaise(OracleErrors.notDeclared(name), null, line)
+        if (!dz.kay.sqlab.engine.ForUpdate.has(c.decl.sql)) throw PlsqlRaise(OraException(404,
+            "cursor '$name' must be declared with FOR UPDATE to use with CURRENT OF",
+            "Add FOR UPDATE at the end of the cursor's SELECT.", prefix = "PLS"), null, line)
+        val st = c.state
+        if (!st.open) throw PlsqlRaise(OraException(1001, "invalid cursor", "CURRENT OF needs the cursor open."), null, line)
+        if (st.index == 0 || st.index > st.rowids.size) throw PlsqlRaise(OraException(1002, "fetch out of sequence",
+            "FETCH a row from the cursor before using CURRENT OF."), null, line)
+        val rowid = st.rowids[st.index - 1]
+        val t = toks[at]
+        return toks.subList(0, at) + listOf(Tok(TokType.WORD, "rowid", t.start, t.end, t.line), Tok(TokType.OP, "=", t.start, t.end, t.line),
+            Tok(TokType.NUMBER, rowid.toString(), t.start, t.end, t.line)) + toks.subList(at + 3, toks.size)
     }
 
     private fun execImmediate(s: ExecImmediateStmt, scope: Scope) {

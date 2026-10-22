@@ -30,7 +30,17 @@ The goal: code written for an Oracle exam runs and behaves like Oracle wherever 
 - Types: `VARCHAR2`, `NUMBER(p,s)`, `DATE`, `CHAR` accepted as is.
 - `''` is NULL (Oracle rule). `7/2` gives 3.5 (Oracle), not 3 (SQLite).
 - `LIKE` is case-sensitive (Oracle), not case-insensitive (SQLite default).
-- `SYSDATE`, `NVL`, `NVL2`, `TO_CHAR`, `TO_DATE`, `TO_NUMBER`, `DECODE`, `MINUS`, `FETCH FIRST n ROWS ONLY`, `DUAL`.
+- `SYSDATE`, `NVL`, `NVL2`, `TO_CHAR`, `TO_DATE`, `TO_NUMBER`, `DECODE`, `MINUS`, `FETCH FIRST n ROWS ONLY`, `DUAL`,
+  `LISTAGG … WITHIN GROUP (ORDER BY …)`.
+- Old-style outer joins `WHERE a.x = b.x(+)`, rewritten to `LEFT JOIN … ON` (`OuterJoins.kt`), with Oracle's
+  errors for misuse (ORA-01719 with OR, ORA-01416 both sides, ORA-25156 mixed with ANSI joins).
+- `MERGE INTO … USING … ON (…) WHEN MATCHED THEN UPDATE … [DELETE WHERE …] WHEN NOT MATCHED THEN INSERT …`,
+  run as UPDATE + INSERT so triggers fire (`Merge.kt`); ORA-30926 and ORA-38104 like Oracle.
+- `UPDATE emp e SET e.sal = …` and `DELETE FROM emp e …` (table aliases, which SQLite spells with AS).
+- `SELECT … FOR UPDATE [OF …] [NOWAIT]` runs (one user, nothing to lock); in PL/SQL, cursors declared
+  `FOR UPDATE` support `UPDATE/DELETE … WHERE CURRENT OF c` (`ForUpdate.kt`).
+- `CREATE USER`, `GRANT`, `REVOKE`, roles: checked and answered like Oracle ("Grant succeeded."), but
+  SQLab has a single user, so privileges are not enforced (an info line says so).
 - Sequences: `CREATE SEQUENCE`, `seq.NEXTVAL`, `seq.CURRVAL`.
 - `ALTER TABLE … ADD CONSTRAINT / DROP CONSTRAINT / MODIFY` (SQLite cannot; SQLab rebuilds the table).
 - Dictionary views: `USER_TABLES`, `USER_TAB_COLUMNS`, `USER_OBJECTS`.
@@ -52,6 +62,9 @@ DML with variables, nested blocks, predefined exceptions, user exceptions,
 (`BEFORE/AFTER INSERT/UPDATE/DELETE`, `FOR EACH ROW`, `:NEW`, `:OLD`, `WHEN`,
 `INSERTING/UPDATING/DELETING`).
 
-Not simulated: packages, collections, records types declared with `TYPE … IS RECORD`,
-dynamic SQL beyond simple `EXECUTE IMMEDIATE`, user functions called from inside SQL.
+Your own functions can be called from SQL (`SELECT double_de(sal) FROM emp`).
+
+Not simulated: packages, object types, collections, records types declared with `TYPE … IS RECORD`,
+`BULK COLLECT`, `GOTO`, `RETURNING … INTO`, dynamic SQL beyond simple `EXECUTE IMMEDIATE`.
+Not in SQL: `CONNECT BY` hierarchies, `PIVOT`, `REGEXP_*` functions.
 The app labels the engine "PL/SQL simulator" so it is never mistaken for real Oracle.

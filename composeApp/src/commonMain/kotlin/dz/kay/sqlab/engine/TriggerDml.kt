@@ -20,7 +20,14 @@ class TriggerDml(private val s: Session) {
         val table = sig.getOrNull(tableIdx)?.text?.trim('"') ?: throw OraException(903, "invalid table name")
         s.plsql.checkMutating(table)
         val triggers = s.plsql.triggersFor(table).filter { kind in it.events }
-        if (triggers.isEmpty()) return conn.execute(s.translate(sig), binds)
+        if (triggers.isEmpty()) {
+            // Oracle's UPDATE emp e SET … / DELETE FROM emp e …: SQLite wants AS before the alias
+            val aliased = if (kind != "INSERT" && alias(sig, tableIdx + 1) != null)
+                sig.subList(0, tableIdx + 1) + Tok(TokType.WORD, "AS", 0, 0, sig[tableIdx].line) + sig.subList(tableIdx + 1, sig.size)
+            else sig
+            val plain = if (kind == "UPDATE") unqualifySet(aliased) else aliased
+            return conn.execute(s.translate(plain), binds)
+        }
 
         val cols = s.columnsOf(table) ?: throw OraException(942, "table or view does not exist")
         return atomic {
@@ -68,9 +75,37 @@ class TriggerDml(private val s: Session) {
         return if (t.type == TokType.WORD && !t.isWord("SET", "WHERE", "VALUES", "SELECT", "RETURNING")) t.text else null
     }
 
+    /** The statement's own WHERE, not one inside a subquery of SET or VALUES. */
     private fun whereClause(sig: List<Tok>, from: Int): List<Tok> {
-        val w = (from until sig.size).firstOrNull { sig[it].isWord("WHERE") } ?: return emptyList()
-        return sig.subList(w, sig.size)
+        var depth = 0
+        for (k in from until sig.size) {
+            if (sig[k].isOp("(")) depth++
+            if (sig[k].isOp(")")) depth--
+            if (depth == 0 && sig[k].isWord("WHERE")) return sig.subList(k, sig.size)
+        }
+        return emptyList()
+    }
+
+    /** SET e.sal = … → SET sal = …: Oracle allows the alias there, SQLite doesn't. */
+    private fun unqualifySet(sig: List<Tok>): List<Tok> {
+        val setIdx = sig.indexOfFirst { it.isWord("SET") }
+        if (setIdx < 0) return sig
+        val out = ArrayList<Tok>(sig.subList(0, setIdx + 1))
+        var depth = 0
+        var k = setIdx + 1
+        var atStart = true
+        while (k < sig.size) {
+            val t = sig[k]
+            if (depth == 0 && t.isWord("WHERE")) { out += sig.subList(k, sig.size); break }
+            if (atStart && t.type == TokType.WORD && sig.getOrNull(k + 1)?.isOp(".") == true && sig.getOrNull(k + 3)?.isOp("=") == true) {
+                k += 2; atStart = false; continue
+            }
+            if (t.isOp("(")) depth++
+            if (t.isOp(")")) depth--
+            atStart = depth == 0 && t.isOp(",")
+            out += t; k++
+        }
+        return out
     }
 
     // ---------------------------------------------------------------- INSERT
