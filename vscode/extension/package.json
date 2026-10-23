@@ -2,7 +2,7 @@
   "name": "sqlab",
   "displayName": "SQLab — Oracle SQL & PL/SQL",
   "description": "Run Oracle SQL and PL/SQL offline, with Oracle's error codes, plain-language hints, live checks and autocomplete. No Oracle install needed.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "publisher": "abdelillah",
   "license": "UNLICENSED",
   "icon": "icon.png",
@@ -25,6 +25,7 @@
   "main": "./dist/extension.js",
   "activationEvents": [
     "onLanguage:sql",
+    "onLanguage:oracle-sql",
     "onLanguage:plsql"
   ],
   "contributes": {
@@ -87,30 +88,30 @@
         "command": "sqlab.runStatement",
         "key": "ctrl+enter",
         "mac": "cmd+enter",
-        "when": "editorTextFocus && editorLangId == sql"
+        "when": "editorTextFocus && editorLangId =~ /^(sql|oracle-sql|plsql)$/"
       },
       {
         "command": "sqlab.runScript",
         "key": "ctrl+shift+enter",
         "mac": "cmd+shift+enter",
-        "when": "editorTextFocus && editorLangId == sql"
+        "when": "editorTextFocus && editorLangId =~ /^(sql|oracle-sql|plsql)$/"
       },
       {
         "command": "sqlab.runScript",
         "key": "f5",
-        "when": "editorTextFocus && editorLangId == sql"
+        "when": "editorTextFocus && editorLangId =~ /^(sql|oracle-sql|plsql)$/"
       }
     ],
     "menus": {
       "editor/title": [
         {
           "command": "sqlab.runStatement",
-          "when": "editorLangId == sql",
+          "when": "editorLangId =~ /^(sql|oracle-sql|plsql)$/",
           "group": "navigation@1"
         },
         {
           "command": "sqlab.runScript",
-          "when": "editorLangId == sql",
+          "when": "editorLangId =~ /^(sql|oracle-sql|plsql)$/",
           "group": "navigation@2"
         }
       ]

@@ -21,6 +21,10 @@ let state: vscode.Memento;
 
 const dbFile = (name: string) => path.join(storage.fsPath, `${name}.db`);
 
+// plain SQL files, and the same files when Oracle's SQL Developer extension has taken them over
+const languages = ['sql', 'oracle-sql', 'plsql'];
+const isSql = (doc: vscode.TextDocument) => languages.includes(doc.languageId);
+
 function french(): boolean {
   const lang = vscode.workspace.getConfiguration('sqlab').get<string>('language', 'auto');
   return lang === 'fr' || (lang === 'auto' && vscode.env.language.toLowerCase().startsWith('fr'));
@@ -123,7 +127,7 @@ function goToLine(doc: vscode.TextDocument, line: number) {
 const timers = new Map<string, NodeJS.Timeout>();
 
 function refreshDiagnostics(doc: vscode.TextDocument) {
-  if (doc.languageId !== 'sql' || !engine) return;
+  if (!isSql(doc) || !engine) return;
   if (!vscode.workspace.getConfiguration('sqlab').get<boolean>('liveChecks', true)) { diagnostics.delete(doc.uri); return; }
   let problems: any[] = [];
   try { problems = engine.check(doc.getText()); } catch { problems = []; }
@@ -248,7 +252,7 @@ export async function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand('sqlab.loadSamples', loadSamples),
     vscode.commands.registerCommand('sqlab.commit', () => transaction('COMMIT')),
     vscode.commands.registerCommand('sqlab.rollback', () => transaction('ROLLBACK')),
-    vscode.languages.registerCompletionItemProvider('sql', completion, '.', '%'),
+    vscode.languages.registerCompletionItemProvider(languages.map(language => ({ language })), completion, '.', '%'),
     vscode.workspace.onDidChangeTextDocument(e => scheduleDiagnostics(e.document)),
     vscode.workspace.onDidOpenTextDocument(refreshDiagnostics),
     vscode.workspace.onDidCloseTextDocument(d => diagnostics.delete(d.uri)),
