@@ -92,7 +92,7 @@ function mcdSvg(mcd: any, names: Record<string, string>): string {
       <text x="${c.x}" y="${y + 19}" text-anchor="middle" class="ename">${esc(e.name.toUpperCase())}</text>
       ${e.attributes.map((a: any, k: number) => `<text x="${x + 12}" y="${y + HEAD_H + 18 + k * ROW_H}" class="attr ${a.identifier ? 'id' : ''}">${esc(a.name.toLowerCase())}</text>`).join('')}</g>`);
   }
-  return `<svg id="mcd" viewBox="0 0 ${L.width} ${L.height}" width="${L.width}" height="${L.height}" xmlns="http://www.w3.org/2000/svg">
+  return `<svg id="mcd" viewBox="0 0 ${L.width} ${L.height}" xmlns="http://www.w3.org/2000/svg">
     ${lines.join('')}${ovals.join('')}${boxes.join('')}${labels.join('')}</svg>`;
 }
 
@@ -159,7 +159,7 @@ export class ModelsPanel {
   private static html(kind: Kind, db: string, body: string): string {
     const nonce = Math.random().toString(36).slice(2);
     const hint = kind === 'mcd'
-      ? 'Click an association to name it (usually a verb). Minimums on the n side can\'t be read from the tables: shown as 0,n.'
+      ? 'Pinch to zoom, slide or drag to move, double-click to fit. Click an association to name it (usually a verb). Minimums on the n side can\'t be read from the tables: shown as 0,n.'
       : 'Relational model as on exercise sheets.';
     return `<!DOCTYPE html><html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';">
@@ -172,8 +172,9 @@ export class ModelsPanel {
   .tools { margin-left: auto; display: flex; gap: 4px; }
   .tools button { padding: 2px 9px; border-radius: 3px; border: none; cursor: pointer; background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); }
   .hint { color: var(--vscode-descriptionForeground); font-size: 12px; margin: 0 0 8px; }
-  .canvas { overflow: auto; border: 1px solid var(--vscode-panel-border); border-radius: 6px; height: calc(100vh - 110px); }
-  svg { display: block; transform-origin: 0 0; font-family: var(--vscode-editor-font-family); }
+  .canvas { overflow: hidden; border: 1px solid var(--vscode-panel-border); border-radius: 6px; height: calc(100vh - 110px); touch-action: none; }
+  .canvas svg { display: block; width: 100%; height: 100%; cursor: grab; font-family: var(--vscode-editor-font-family); }
+  .canvas svg.dragging { cursor: grabbing; }
   .link { stroke: var(--vscode-descriptionForeground); stroke-width: 1.4; }
   .entity rect { fill: var(--vscode-editor-background); stroke: var(--vscode-charts-green, #4c9); stroke-width: 1.4; }
   .entity rect.head { fill: color-mix(in srgb, var(--vscode-charts-green, #4c9) 22%, var(--vscode-editor-background)); stroke: none; }
@@ -199,18 +200,46 @@ ${kind === 'mcd' ? `<div class="canvas" id="canvas">${body}</div>` : body}
   document.querySelectorAll('[data-kind]').forEach(b => b.addEventListener('click', () => vscode.postMessage({ kind: b.dataset.kind })));
   document.querySelectorAll('.assoc').forEach(g => g.addEventListener('click', () => vscode.postMessage({ rename: g.dataset.id })));
   document.getElementById('copy')?.addEventListener('click', () => vscode.postMessage({ copy: true }));
-  const svg = document.getElementById('mcd'), canvas = document.getElementById('canvas');
-  let zoom = 1;
-  const apply = () => { if (!svg) return; svg.style.width = (svg.viewBox.baseVal.width * zoom) + 'px'; svg.style.height = (svg.viewBox.baseVal.height * zoom) + 'px'; };
-  const fit = () => { if (!svg || !canvas) return; zoom = Math.min(1.4, (canvas.clientWidth - 8) / svg.viewBox.baseVal.width, (canvas.clientHeight - 8) / svg.viewBox.baseVal.height); apply(); };
-  document.getElementById('in')?.addEventListener('click', () => { zoom *= 1.2; apply(); });
-  document.getElementById('out')?.addEventListener('click', () => { zoom /= 1.2; apply(); });
-  document.getElementById('fit')?.addEventListener('click', fit);
-  // follow the panel's size until the user zooms by hand
-  let manual = false;
-  ['in', 'out'].forEach(id => document.getElementById(id)?.addEventListener('click', () => { manual = true; }));
-  window.addEventListener('resize', () => { if (!manual) fit(); });
-  fit();
+  // pan and zoom by moving the viewBox: trackpad pinch (a wheel event with ctrlKey) zooms around the
+  // fingers, two-finger scroll and dragging the background move, double-click fits
+  const svg = document.getElementById('mcd');
+  if (svg) {
+    const W = svg.viewBox.baseVal.width, H = svg.viewBox.baseVal.height, PAD = 24;
+    let vb = { x: -PAD, y: -PAD, w: W + 2 * PAD, h: H + 2 * PAD };
+    const set = () => svg.setAttribute('viewBox', vb.x + ' ' + vb.y + ' ' + vb.w + ' ' + vb.h);
+    const fit = () => { vb = { x: -PAD, y: -PAD, w: W + 2 * PAD, h: H + 2 * PAD }; set(); };
+    const unit = () => 1 / (svg.getScreenCTM()?.a || 1);   // diagram units per screen pixel
+    const toSvg = (cx, cy) => { const p = svg.createSVGPoint(); p.x = cx; p.y = cy; return p.matrixTransform(svg.getScreenCTM().inverse()); };
+    const zoomAt = (f, cx, cy) => {
+      const nw = vb.w / f;
+      if (nw < 60 || nw > (W + 2 * PAD) * 8) return;
+      const p = toSvg(cx, cy);
+      vb = { x: p.x - (p.x - vb.x) / f, y: p.y - (p.y - vb.y) / f, w: nw, h: vb.h / f };
+      set();
+    };
+    const centre = () => { const r = svg.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+    svg.addEventListener('wheel', e => {
+      e.preventDefault();
+      if (e.ctrlKey) zoomAt(Math.exp(-e.deltaY * 0.01), e.clientX, e.clientY);
+      else { const u = unit(); vb.x += e.deltaX * u; vb.y += e.deltaY * u; set(); }
+    }, { passive: false });
+    let drag = null;
+    svg.addEventListener('pointerdown', e => {
+      if (e.target.closest('.assoc')) return;
+      drag = { x: e.clientX, y: e.clientY }; svg.setPointerCapture(e.pointerId); svg.classList.add('dragging');
+    });
+    svg.addEventListener('pointermove', e => {
+      if (!drag) return;
+      const u = unit(); vb.x -= (e.clientX - drag.x) * u; vb.y -= (e.clientY - drag.y) * u; drag = { x: e.clientX, y: e.clientY }; set();
+    });
+    const end = () => { drag = null; svg.classList.remove('dragging'); };
+    svg.addEventListener('pointerup', end); svg.addEventListener('pointercancel', end);
+    svg.addEventListener('dblclick', e => { if (!e.target.closest('.assoc')) fit(); });
+    document.getElementById('in')?.addEventListener('click', () => zoomAt(1.25, ...centre()));
+    document.getElementById('out')?.addEventListener('click', () => zoomAt(1 / 1.25, ...centre()));
+    document.getElementById('fit')?.addEventListener('click', fit);
+    fit();
+  }
 </script></body></html>`;
   }
 }
