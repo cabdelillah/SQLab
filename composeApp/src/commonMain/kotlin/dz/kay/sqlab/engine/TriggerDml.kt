@@ -62,11 +62,12 @@ class TriggerDml(private val s: Session) {
     private fun fire(
         triggers: List<TriggerDef>, timing: String, row: Boolean, event: String,
         old: Map<String, Any?>?, new: MutableMap<String, Any?>?, setCols: Set<String>,
+        singleRowInsert: Boolean = false,
     ) {
         for (t in triggers) {
             if (t.timing != timing || t.forEachRow != row || !t.enabled) continue
             if (event == "UPDATE" && t.ofColumns.isNotEmpty() && setCols.none { it in t.ofColumns }) continue
-            s.plsql.fireTrigger(t, event, old, new)
+            s.plsql.fireTrigger(t, event, old, new, singleRowInsert)
         }
     }
 
@@ -119,7 +120,9 @@ class TriggerDml(private val s: Session) {
             targetCols = els.map { it.first().text.trim('"') }
             k = close + 1
         }
-        val rows: List<List<Any?>> = if (sig.getOrNull(k)?.isWord("VALUES") == true) {
+        // Oracle lets a row trigger read its own table during a single-row INSERT … VALUES
+        val single = sig.getOrNull(k)?.isWord("VALUES") == true
+        val rows: List<List<Any?>> = if (single) {
             val (els, _) = Ddl.splitElements(sig, k + 1)
             val select = els.joinToString(", ") { s.translate(it) }
             conn.query("SELECT $select", binds).rows
@@ -133,12 +136,12 @@ class TriggerDml(private val s: Session) {
             upperCols.forEach { newRec[it] = null }
             val specified = HashSet<String>()
             targetCols.forEachIndexed { i, c -> newRec[c.uppercase()] = r[i]; specified += c.uppercase() }
-            fire(trg, "BEFORE", true, "INSERT", null, newRec, specified)
+            fire(trg, "BEFORE", true, "INSERT", null, newRec, specified, single)
             val insertCols = upperCols.filter { it in specified || newRec[it] != null }
             val colList = insertCols.joinToString(", ") { s.quoteIdent(cols[upperCols.indexOf(it)]) }
             val params = insertCols.indices.joinToString(", ") { "?${it + 1}" }
             conn.execute("INSERT INTO ${s.quoteIdent(table)} ($colList) VALUES ($params)", insertCols.map { newRec[it] })
-            fire(trg, "AFTER", true, "INSERT", null, newRec, specified)
+            fire(trg, "AFTER", true, "INSERT", null, newRec, specified, single)
         }
         return rows.size
     }

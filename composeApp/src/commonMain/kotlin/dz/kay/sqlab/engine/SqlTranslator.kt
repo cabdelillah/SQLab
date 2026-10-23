@@ -8,6 +8,8 @@ interface SqlContext {
     fun columnsOf(table: String): List<String>?
     fun nextval(sequence: String): Long
     fun currval(sequence: String): Long
+    /** Upper-case names of DATE / TIMESTAMP columns, for date arithmetic. */
+    fun dateColumns(): Set<String> = emptySet()
 }
 
 /**
@@ -18,8 +20,9 @@ class SqlTranslator(private val ctx: SqlContext) {
 
     fun translate(sql: String): String = translate(Lexer.significant(sql))
 
-    fun translate(sig: List<Tok>): String {
+    fun translate(sig0: List<Tok>): String {
         val out = Emitter()
+        val sig = DateArithmetic.rewrite(sig0, ctx.dateColumns())
         emitRange(sig, 0, sig.size, out)
         return out.toString()
     }
@@ -228,7 +231,9 @@ class SqlTranslator(private val ctx: SqlContext) {
             "TRUNC" -> {
                 need(1)
                 val x = a[0]
-                if (x.contains("datetime(") || x.contains("date(")) "date($x)"
+                // a number of days (date - date) is truncated as a number; a date keeps its day
+                val days = x.replace(" ", "").startsWith("(julianday(")
+                if (!days && (DateArithmetic.isDate(args[0], ctx.dateColumns()) || x.contains("datetime(") || x.contains("date("))) "date($x)"
                 else if (a.size >= 2) {
                     val places = a[1].trim().toIntOrNull()
                     if (places != null) {

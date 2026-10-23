@@ -159,6 +159,47 @@ class OracleFeaturesTest {
         assertEquals(250, num(rows("SELECT sal FROM emp WHERE id = 2").single().single()))
     }
 
+    @Test fun dateArithmeticLikeOracle() {
+        ok("""
+            CREATE TABLE pret (id NUMBER, d1 DATE, d2 DATE, n NUMBER);
+            INSERT INTO pret VALUES (1, TO_DATE('01/10/2025', 'DD/MM/YYYY'), TO_DATE('15/10/2025', 'DD/MM/YYYY'), 3);
+            COMMIT;
+        """.trimIndent())
+        // date - date: days between
+        assertEquals(14, num(rows("SELECT d2 - d1 FROM pret").single().single()))
+        assertEquals(14, num(rows("SELECT p.d2 - p.d1 FROM pret p").single().single()))
+        assertEquals(1, rows("SELECT * FROM pret WHERE d2 - d1 > 10").size)
+        assertEquals(19, num(rows("SELECT TO_DATE('20/10/2025', 'DD/MM/YYYY') - d1 FROM pret").single().single()))
+        assertTrue(num(rows("SELECT TRUNC(SYSDATE - d1) FROM pret").single().single()) > 300)
+        assertEquals("2025-10-01", rows("SELECT TRUNC(d1) FROM pret").single().single())
+        // date ± number: another date
+        assertEquals("2025-10-08", rows("SELECT d1 + 7 FROM pret").single().single())
+        assertEquals("2025-09-30", rows("SELECT d1 - 1 FROM pret").single().single())
+        assertEquals("2025-10-04", rows("SELECT d1 + n FROM pret").single().single())
+        assertEquals("2025-10-08", rows("SELECT TO_CHAR(7 + d1, 'YYYY-MM-DD') FROM pret").single().single())
+        // numbers stay numbers
+        assertEquals(2, num(rows("SELECT n - 1 FROM pret").single().single()))
+        assertEquals(1, rows("SELECT * FROM pret WHERE d1 + 14 = d2").size)
+    }
+
+    @Test fun rowTriggerMayReadItsTableOnASingleRowInsert() {
+        ok("""
+            CREATE TABLE pret (adh NUMBER, livre NUMBER);
+            CREATE OR REPLACE TRIGGER trg_max BEFORE INSERT ON pret FOR EACH ROW
+            DECLARE v NUMBER;
+            BEGIN
+              SELECT COUNT(*) INTO v FROM pret WHERE adh = :NEW.adh;
+              IF v >= 2 THEN RAISE_APPLICATION_ERROR(-20002, 'max 2'); END IF;
+            END;
+            /
+            INSERT INTO pret VALUES (1, 10);
+            INSERT INTO pret VALUES (1, 11);
+        """.trimIndent())
+        assertTrue("ORA-20002" in error("INSERT INTO pret VALUES (1, 12)"))
+        // INSERT … SELECT still makes the table mutating, as in Oracle
+        assertTrue("ORA-04091" in error("INSERT INTO pret SELECT 2, 13 FROM dual"))
+    }
+
     @Test fun mergeErrorsLikeOracle() {
         ok("INSERT INTO maj VALUES (2, 260);")
         assertTrue("ORA-30926" in error("MERGE INTO emp e USING maj m ON (e.id = m.id) WHEN MATCHED THEN UPDATE SET e.sal = m.sal"))

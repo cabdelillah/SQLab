@@ -1117,7 +1117,8 @@ class PlsqlRuntime(private val session: Session) {
             "A FOR EACH ROW trigger can't change the table it's defined on.")
     }
 
-    fun fireTrigger(t: TriggerDef, event: String, old: Map<String, Any?>?, new: MutableMap<String, Any?>?) {
+    /** [singleRowInsert]: INSERT … VALUES, where Oracle doesn't treat the table as mutating. */
+    fun fireTrigger(t: TriggerDef, event: String, old: Map<String, Any?>?, new: MutableMap<String, Any?>?, singleRowInsert: Boolean = false) {
         val cols = session.columnsOf(t.table)?.map { it.uppercase() } ?: emptyList()
         val scope = Scope(globals)
         scope.trigger = TriggerCtx(event, t.timing, t.forEachRow, t.table)
@@ -1129,7 +1130,7 @@ class PlsqlRuntime(private val session: Session) {
         }
         if (t.whenCond != null && PlValues.toBool(eval(t.whenCond, scope)) != true) return
         val wasMutating = t.table.uppercase() in mutating
-        if (t.forEachRow) mutating += t.table.uppercase()
+        if (t.forEachRow && !singleRowInsert) mutating += t.table.uppercase()
         val savedOffset = unitLineOffset
         try {
             inFrame("TRIGGER ${t.name}", { storedSource(t.name) }, null) { execTop { execBlock(t.block, scope) } }
@@ -1137,7 +1138,7 @@ class PlsqlRuntime(private val session: Session) {
             val msg = e.text.substringBefore("\nORA-06512")
             throw OraException(e.code, msg + "\nORA-06512: at \"SQLAB.${t.name}\", line ${e.line ?: 1}\nORA-04088: error during execution of trigger 'SQLAB.${t.name}'", e.hint, null, e.prefix)
         } finally {
-            if (t.forEachRow && !wasMutating) mutating -= t.table.uppercase()
+            if (t.forEachRow && !singleRowInsert && !wasMutating) mutating -= t.table.uppercase()
             unitLineOffset = savedOffset
         }
     }

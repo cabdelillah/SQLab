@@ -106,6 +106,23 @@ class Session(val conn: SqlConnection) : SqlContext {
 
     fun invalidateSchema() = columnCache.clear()
 
+    private var dateColumnsVersion = -1L
+    private var dateColumnsCache: Set<String> = emptySet()
+
+    /** DATE/TIMESTAMP columns of every table, cached until the schema changes (PRAGMA schema_version). */
+    override fun dateColumns(): Set<String> {
+        val version = (try { conn.query("PRAGMA schema_version").single() } catch (_: Exception) { null }).toLongOrZero()
+        if (version != dateColumnsVersion) {
+            dateColumnsCache = try {
+                conn.query("SELECT DISTINCT upper(p.name) FROM main.sqlite_master m JOIN pragma_table_info(m.name) p " +
+                    "WHERE m.type IN ('table', 'view') AND (upper(p.type) LIKE 'DATE%' OR upper(p.type) LIKE 'TIMESTAMP%')")
+                    .rows.map { it[0].toString() }.toSet()
+            } catch (_: Exception) { emptySet() }
+            dateColumnsVersion = version
+        }
+        return dateColumnsCache
+    }
+
     override fun nextval(sequence: String): Long {
         val rs = conn.query("SELECT next_value, increment FROM sqlab_sequences WHERE name = ?", listOf(sequence))
         if (rs.rows.isEmpty()) throw OraException(2289, "sequence does not exist", "Create it first: CREATE SEQUENCE ${sequence.lowercase()};")
