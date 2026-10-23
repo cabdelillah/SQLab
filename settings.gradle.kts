@@ -29,3 +29,6 @@ dependencyResolutionManagement {
 }
 
 include(":composeApp")
+// the engine compiled to JavaScript, for the VS Code extension
+include(":vscode-engine")
+project(":vscode-engine").projectDir = file("vscode/engine")

@@ -1,0 +1,161 @@
+{
+  "name": "sqlab",
+  "displayName": "SQLab — Oracle SQL & PL/SQL",
+  "description": "Run Oracle SQL and PL/SQL offline, with Oracle's error codes, plain-language hints, live checks and autocomplete. No Oracle install needed.",
+  "version": "0.1.0",
+  "publisher": "abdelillah",
+  "license": "UNLICENSED",
+  "icon": "icon.png",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Education",
+    "Linters"
+  ],
+  "keywords": [
+    "oracle",
+    "sql",
+    "plsql",
+    "pl/sql",
+    "database",
+    "student"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onLanguage:sql",
+    "onLanguage:plsql"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "sql",
+        "extensions": [
+          ".sql",
+          ".pls",
+          ".plb",
+          ".pks",
+          ".pkb",
+          ".prc",
+          ".fnc",
+          ".trg"
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "command": "sqlab.runStatement",
+        "title": "Run Statement",
+        "category": "SQLab",
+        "icon": "$(play)"
+      },
+      {
+        "command": "sqlab.runScript",
+        "title": "Run Script",
+        "category": "SQLab",
+        "icon": "$(run-all)"
+      },
+      {
+        "command": "sqlab.selectDatabase",
+        "title": "Choose Database",
+        "category": "SQLab"
+      },
+      {
+        "command": "sqlab.newDatabase",
+        "title": "New Database",
+        "category": "SQLab"
+      },
+      {
+        "command": "sqlab.loadSamples",
+        "title": "Create the Course Sample Database (commandes)",
+        "category": "SQLab"
+      },
+      {
+        "command": "sqlab.commit",
+        "title": "Commit",
+        "category": "SQLab"
+      },
+      {
+        "command": "sqlab.rollback",
+        "title": "Rollback",
+        "category": "SQLab"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "sqlab.runStatement",
+        "key": "ctrl+enter",
+        "mac": "cmd+enter",
+        "when": "editorTextFocus && editorLangId == sql"
+      },
+      {
+        "command": "sqlab.runScript",
+        "key": "ctrl+shift+enter",
+        "mac": "cmd+shift+enter",
+        "when": "editorTextFocus && editorLangId == sql"
+      },
+      {
+        "command": "sqlab.runScript",
+        "key": "f5",
+        "when": "editorTextFocus && editorLangId == sql"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "sqlab.runStatement",
+          "when": "editorLangId == sql",
+          "group": "navigation@1"
+        },
+        {
+          "command": "sqlab.runScript",
+          "when": "editorLangId == sql",
+          "group": "navigation@2"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "SQLab",
+      "properties": {
+        "sqlab.language": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "en",
+            "fr"
+          ],
+          "default": "auto",
+          "description": "Language of hints and messages (ORA messages stay in English, as in Oracle). 'auto' follows VS Code."
+        },
+        "sqlab.strictOracle": {
+          "type": "boolean",
+          "default": true,
+          "description": "Refuse what Oracle refuses (double-quoted text, LIMIT…), with the real ORA error."
+        },
+        "sqlab.liveChecks": {
+          "type": "boolean",
+          "default": true,
+          "description": "Check SQL and PL/SQL against Oracle's rules while you type (shown in Problems)."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "engine": "cd ../.. && ./gradlew -q :vscode-engine:jsNodeProductionLibraryDistribution",
+    "build": "node build.mjs",
+    "check": "tsc --noEmit -p .",
+    "package": "node build.mjs && vsce package --no-dependencies --allow-missing-repository"
+  },
+  "devDependencies": {
+    "@types/node": "20.14.10",
+    "@types/vscode": "1.90.0",
+    "@vscode/test-electron": "^2.4.1",
+    "@vscode/vsce": "3.2.1",
+    "esbuild": "0.24.0",
+    "typescript": "5.6.3"
+  },
+  "dependencies": {
+    "sql.js": "1.13.0"
+  }
+}

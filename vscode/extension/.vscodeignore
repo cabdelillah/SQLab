@@ -1,0 +1,10 @@
+src/**
+node_modules/**
+out/**
+build.mjs
+tsconfig.json
+**/*.map
+*.vsix
+test/**
+.sqlab/**
+README.dev.md

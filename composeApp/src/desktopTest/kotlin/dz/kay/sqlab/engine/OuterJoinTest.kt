@@ -74,6 +74,12 @@ class OuterJoinTest {
         assertTrue(rows("SELECT * FROM v_oj WHERE num_cmd IS NULL").isNotEmpty())
     }
 
+    @Test fun withRownum() {
+        assertEquals(3, rows("SELECT c.nom FROM client c, commande o WHERE c.num_cli = o.num_cli(+) AND ROWNUM <= 3").size)
+        // ROWNUM in parentheses limits the query, not the parentheses
+        assertEquals(2, rows("SELECT nom FROM client WHERE (ROWNUM <= 2)").size)
+    }
+
     @Test fun misuseGivesOracleErrors() {
         assertEquals(1719, error("SELECT * FROM client c, commande o WHERE c.num_cli = o.num_cli(+) OR c.ville = 'Oran'"))
         assertEquals(1416, error("SELECT * FROM client c, commande o WHERE c.num_cli(+) = o.num_cli AND o.num_cli = c.num_cli(+) AND c.num_cli = o.num_cli(+)"))

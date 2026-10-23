@@ -179,7 +179,7 @@ END;
 """.trimIndent()
 
     /** The welcome script in the interface language. */
-    fun welcomeScript() = if (dz.kay.sqlab.ui.I18n.french) welcomeFr else welcome
+    fun welcomeScript() = if (dz.kay.sqlab.engine.Lang.french) welcomeFr else welcome
 
     /** The revision sheet: questions only, the answers are yours to write. */
     val revisionSheet = """

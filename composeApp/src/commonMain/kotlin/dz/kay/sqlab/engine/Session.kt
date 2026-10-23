@@ -50,10 +50,15 @@ class Session(val conn: SqlConnection) : SqlContext {
 
     // ------------------------------------------------------------------ setup
 
-    private fun setup() {
+    /** SQLite settings Oracle behaviour relies on; a connection that reopens the file (sql.js) applies them again. */
+    fun applyPragmas() {
         tryExec("PRAGMA foreign_keys = ON")
         tryExec("PRAGMA case_sensitive_like = ON")
         tryExec("PRAGMA legacy_alter_table = OFF")
+    }
+
+    private fun setup() {
+        applyPragmas()
         conn.execute("CREATE TABLE IF NOT EXISTS sqlab_sequences (name TEXT PRIMARY KEY COLLATE NOCASE, next_value INTEGER, increment INTEGER, curr INTEGER)")
         conn.execute("CREATE TABLE IF NOT EXISTS sqlab_objects (name TEXT PRIMARY KEY COLLATE NOCASE, type TEXT, table_name TEXT, source TEXT, status TEXT, errors TEXT)")
         // views as the user wrote them (SQLite only keeps the translated version)

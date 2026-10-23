@@ -46,6 +46,8 @@ class SqlTranslator(private val ctx: SqlContext) {
         // FETCH/OFFSET handling per paren depth
         val pendingOffset = HashMap<Int, String>()
         val pendingRownumLimit = HashMap<Int, String>()
+        // depth of each SELECT still open: WHERE (ROWNUM <= 3) limits the SELECT, not the parentheses
+        val selects = ArrayList<Int>()
         var depth = 0
         while (k < to) {
             val t = s[k]
@@ -55,13 +57,18 @@ class SqlTranslator(private val ctx: SqlContext) {
                     pendingRownumLimit.remove(depth)?.let { out.add("LIMIT"); out.add(it) }
                     pendingOffset.remove(depth)?.let { out.add("LIMIT -1 OFFSET"); out.add(it) }
                     depth--; out.add(")"); k++
+                    selects.removeAll { it > depth }
                 }
                 t.type == TokType.STRING -> {
                     out.add(if (Lexer.unquote(t.text).isEmpty()) "NULL" else if (t.text.startsWith("N") || t.text.startsWith("n")) t.text.substring(1) else t.text)
                     k++
                 }
                 t.isOp("/") -> { out.add("* 1.0 /"); k++ }
-                t.type == TokType.WORD -> k = emitWord(s, k, to, out, depth, pendingOffset, pendingRownumLimit)
+                t.type == TokType.WORD -> {
+                    if (t.isWord("SELECT")) selects += depth
+                    val at = if (t.isWord("ROWNUM")) selects.lastOrNull { it <= depth } ?: depth else depth
+                    k = emitWord(s, k, to, out, at, pendingOffset, pendingRownumLimit)
+                }
                 else -> { out.add(t.text); k++ }
             }
         }
@@ -131,7 +138,8 @@ class SqlTranslator(private val ctx: SqlContext) {
             }
         }
 
-        if (next?.isOp("(") == true) return emitFunction(s, k, to, out)
+        // WHERE (…), AND (…), IN (…): keywords before a parenthesis aren't function calls
+        if (next?.isOp("(") == true && t.upper !in Keywords.sql) return emitFunction(s, k, to, out)
         out.add(t.text)
         return k + 1
     }

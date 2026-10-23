@@ -173,10 +173,16 @@ object OuterJoins {
         }
         if (keep.isNotEmpty()) {
             out += seg[whereIdx]
-            keep.forEachIndexed { i, c -> if (i > 0) out += word("AND", line); out += paren(c, line) }
+            // parentheses only where an OR needs them, so ROWNUM <= n and the like stay as written
+            keep.forEachIndexed { i, c -> if (i > 0) out += word("AND", line); out += if (hasTopOr(c)) paren(c, line) else c }
         }
         out += seg.subList(whereEnd, seg.size)
         return out
+    }
+
+    private fun hasTopOr(c: List<Tok>): Boolean {
+        val d = depths(c)
+        return c.indices.any { d[it] == 0 && c[it].isWord("OR") }
     }
 
     private fun orOrIn(line: Int) = OraException(1719, "outer join operator (+) not allowed in operand of OR or IN",
