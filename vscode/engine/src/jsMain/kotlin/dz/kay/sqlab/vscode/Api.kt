@@ -6,6 +6,7 @@ import dz.kay.sqlab.app.Samples
 import dz.kay.sqlab.engine.Completion
 import dz.kay.sqlab.engine.Lang
 import dz.kay.sqlab.engine.Level
+import dz.kay.sqlab.engine.Merise
 import dz.kay.sqlab.engine.Lexer
 import dz.kay.sqlab.engine.OraException
 import dz.kay.sqlab.engine.OraValues
@@ -167,6 +168,42 @@ class SqlabEngine(db: dynamic) {
     }
 
     fun tables(): Array<String> = session.userTables().toTypedArray()
+
+    /** The MCD read back from keys and foreign keys, as the app's Models tab shows it. */
+    fun mcd(): dynamic {
+        val m = Merise.mcd(session.schema())
+        val o: dynamic = js("({})")
+        o.entities = m.entities.map { e ->
+            val j: dynamic = js("({})")
+            j.name = e.name
+            j.attributes = e.attributes.map { a -> val k: dynamic = js("({})"); k.name = a.name; k.identifier = a.identifier; k }.toTypedArray()
+            j
+        }.toTypedArray()
+        o.associations = m.associations.map { a ->
+            val j: dynamic = js("({})")
+            j.id = a.id; j.name = a.defaultName
+            j.legs = a.legs.map { l -> val k: dynamic = js("({})"); k.entity = l.entity; k.cardinality = l.cardinality; k }.toTypedArray()
+            j.attributes = a.attributes.toTypedArray()
+            j
+        }.toTypedArray()
+        return o
+    }
+
+    /** The MLD: TABLE (_key_, column, #foreign_key), as structure and as text to copy. */
+    fun mld(): dynamic {
+        val tables = Merise.mld(session.schema())
+        val o: dynamic = js("({})")
+        o.text = Merise.mldText(tables)
+        o.tables = tables.map { t ->
+            val j: dynamic = js("({})")
+            j.name = t.name
+            j.columns = t.columns.map { c ->
+                val k: dynamic = js("({})"); k.name = c.name; k.primaryKey = c.primaryKey; k.references = c.references; k
+            }.toTypedArray()
+            j
+        }.toTypedArray()
+        return o
+    }
 
     fun close() = session.conn.close()
 

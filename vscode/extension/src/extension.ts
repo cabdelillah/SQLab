@@ -6,6 +6,7 @@ import * as path from 'node:path';
 import initSqlJs from 'sql.js';
 import { ResultsPanel } from './results';
 import { DbViewer } from './dbviewer';
+import { ModelsPanel } from './models';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const kotlin = require('../../engine/build/dist/js/productionLibrary/sqlab-engine.js').dz.kay.sqlab.vscode;
@@ -50,6 +51,7 @@ function openDatabase(name: string) {
   state.update('sqlab.database', name);
   updateStatus();
   refreshAllDiagnostics();
+  ModelsPanel.refresh();
 }
 
 /**
@@ -103,6 +105,7 @@ function run(mode: Mode) {
   writeOutput(result, doc);
   ResultsPanel.show(result, dbName, Date.now() - started, (line: number) => goToLine(doc, line));
   refreshAllDiagnostics();
+  ModelsPanel.refresh();
 }
 
 function writeOutput(result: any, doc: vscode.TextDocument) {
@@ -222,6 +225,18 @@ function loadSamples() {
     : 'SQLab: database "commandes" created (client, article, commande, ligne_cmd).');
 }
 
+/** Names given to MCD associations, per database (like the app's Models tab). */
+const assocKey = (db: string) => `sqlab.associations.${db}`;
+const associationNames = (db: string) => state.get<Record<string, string>>(assocKey(db)) ?? {};
+
+async function renameAssociation(db: string, id: string, current: string) {
+  const name = await vscode.window.showInputBox({ prompt: 'Name of the association (usually a verb: passer, contenir…)', value: current });
+  if (name === undefined) return;
+  const names = { ...associationNames(db) };
+  if (name.trim()) names[id] = name.trim(); else delete names[id];
+  await state.update(assocKey(db), names);
+}
+
 /** "Use in SQLab" from the .db viewer: open it; a file from elsewhere is copied into .sqlab first. */
 function useDatabaseFile(file: string) {
   const name = path.basename(file).replace(/\.(db|sqlite3?)$/i, '').replace(/[^A-Za-z0-9_-]/g, '_');
@@ -257,6 +272,7 @@ export async function activate(context: vscode.ExtensionContext) {
   status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
   status.command = 'sqlab.selectDatabase';
 
+  ModelsPanel.init(() => engine ? { engine, db: dbName, names: associationNames(dbName) } : undefined, renameAssociation);
   SQL = await initSqlJs({ locateFile: (f: string) => path.join(context.extensionPath, 'dist', f) });
   openDatabase(state.get<string>('sqlab.database') ?? 'mydb');
 
@@ -267,6 +283,8 @@ export async function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand('sqlab.selectDatabase', selectDatabase),
     vscode.commands.registerCommand('sqlab.newDatabase', newDatabase),
     vscode.commands.registerCommand('sqlab.loadSamples', loadSamples),
+    vscode.commands.registerCommand('sqlab.showMcd', () => ModelsPanel.show('mcd')),
+    vscode.commands.registerCommand('sqlab.showMld', () => ModelsPanel.show('mld')),
     vscode.commands.registerCommand('sqlab.commit', () => transaction('COMMIT')),
     vscode.commands.registerCommand('sqlab.rollback', () => transaction('ROLLBACK')),
     vscode.window.registerCustomEditorProvider(DbViewer.viewType, new DbViewer(() => SQL, kotlin, useDatabaseFile),

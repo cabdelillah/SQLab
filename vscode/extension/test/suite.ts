@@ -92,6 +92,16 @@ export async function run(): Promise<void> {
       await sleep(800);
       require('node:child_process').execSync(`screencapture -x "${process.env.SQLAB_SHOT2}"`);
     }
+
+    // MCD and MLD panels
+    await vscode.commands.executeCommand('sqlab.showMcd');
+    await sleep(1500);
+    check('MCD panel opens', vscode.window.tabGroups.all.some(g => g.tabs.some(t => t.label.startsWith('MCD'))));
+    if (process.env.SQLAB_SHOT3) require('node:child_process').execSync(`screencapture -x "${process.env.SQLAB_SHOT3}"`);
+    await vscode.commands.executeCommand('sqlab.showMld');
+    await sleep(1200);
+    check('MLD panel opens', vscode.window.tabGroups.all.some(g => g.tabs.some(t => t.label.startsWith('MLD'))));
+    if (process.env.SQLAB_SHOT4) require('node:child_process').execSync(`screencapture -x "${process.env.SQLAB_SHOT4}"`);
   } catch (e: any) {
     report.push('ERROR ' + (e?.stack ?? e));
   }
