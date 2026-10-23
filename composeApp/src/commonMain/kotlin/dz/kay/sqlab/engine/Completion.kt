@@ -51,7 +51,8 @@ class Completion(private val session: Session?) {
         if (prefix.isEmpty()) return range to emptyList()
 
         val tables = statementTables(all)
-        when (context(before)) {
+        val ctx = context(before)
+        when (ctx) {
             Ctx.TABLE -> {
                 tableNames().forEach { (n, kind) -> out.add(n.lowercase(), kind) }
                 out.add("DUAL", "table")
@@ -99,8 +100,8 @@ class Completion(private val session: Session?) {
                 Keywords.types.forEach { out.add(it, "type") }
             }
         }
-        // anything still missing, after the context's own suggestions
-        if (out.size < 3) (Keywords.sql + Keywords.plsql).forEach { out.add(it, "keyword") }
+        // anything still missing, after the context's own suggestions (not where only a name fits)
+        if (out.size < 3 && ctx != Ctx.TABLE && ctx != Ctx.INSERT_COLUMNS) (Keywords.sql + Keywords.plsql).forEach { out.add(it, "keyword") }
         return range to out.list()
     }
 

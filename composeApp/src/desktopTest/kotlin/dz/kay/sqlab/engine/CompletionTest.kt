@@ -31,7 +31,8 @@ class CompletionTest {
     private fun labels(t: String) = suggest(t).map { it.label }
 
     @Test fun tablesAfterFromJoinIntoUpdate() {
-        assertEquals("client", labels("SELECT * FROM cl|").first())
+        // only tables fit after FROM: no keywords padding the list
+        assertEquals(listOf("client"), labels("SELECT * FROM cl|"))
         assertEquals("commande", labels("SELECT * FROM client c JOIN com|").first())
         assertEquals("article", labels("INSERT INTO ar|").first())
         assertEquals("ligne_cmd", labels("UPDATE li|").first())

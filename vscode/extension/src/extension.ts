@@ -38,13 +38,38 @@ function applySettings() {
   engine.setStrict(vscode.workspace.getConfiguration('sqlab').get<boolean>('strictOracle', true));
 }
 
+/** A database file that couldn't be read: never written to, so nothing in it is lost. */
+let unreadable: string | undefined;
+
+/**
+ * Ends the session on the open database. Pending changes are committed first, like the SQLab app
+ * and SQL*Plus do when you leave: closing VS Code shouldn't silently lose your INSERTs.
+ */
+function closeDatabase() {
+  if (!engine) return;
+  if (engine.inTransaction()) engine.runScript('COMMIT');
+  saveDatabase();
+  engine.close();
+  engine = undefined;
+}
+
 /** Opens (or creates) a database file and starts a session on it. */
 function openDatabase(name: string) {
-  saveDatabase();
-  if (engine) engine.close();
+  closeDatabase();
   const file = dbFile(name);
-  db = fs.existsSync(file) ? new SQL.Database(fs.readFileSync(file)) : new SQL.Database();
-  engine = new kotlin.SqlabEngine(db);
+  try {
+    db = fs.existsSync(file) ? new SQL.Database(fs.readFileSync(file)) : new SQL.Database();
+    engine = new kotlin.SqlabEngine(db);
+    unreadable = undefined;
+  } catch (e: any) {
+    // not a SQLite file (empty, half-copied…): say so, leave it alone, and use another database
+    vscode.window.showErrorMessage(`SQLab: "${name}.db" can't be opened as a database (${e?.message ?? e}). The file was left untouched.`);
+    try { db?.close(); } catch { /* already closed */ }
+    if (name !== 'mydb') return openDatabase('mydb');
+    unreadable = file;
+    db = new SQL.Database();
+    engine = new kotlin.SqlabEngine(db);
+  }
   dbName = name;
   applySettings();
   saveDatabase();
@@ -55,11 +80,12 @@ function openDatabase(name: string) {
 }
 
 /**
- * Writes the database file. Not while INSERT/UPDATE/DELETE wait for COMMIT: like Oracle, they only
- * last if committed. sql.js reopens the database when exporting, so the SQLite settings go back on.
+ * Writes the database file. Not while INSERT/UPDATE/DELETE wait for COMMIT (ROLLBACK must still be
+ * able to undo them); closeDatabase commits them when you leave. sql.js reopens the database when
+ * exporting, so the SQLite settings go back on.
  */
 function saveDatabase() {
-  if (!engine || engine.inTransaction()) return;
+  if (!engine || engine.inTransaction() || unreadable === dbFile(dbName)) return;
   const bytes: Uint8Array = db.export();
   engine.reopened();
   fs.mkdirSync(storage.fsPath, { recursive: true });
@@ -75,7 +101,7 @@ function updateStatus() {
   const pending = engine?.inTransaction();
   status.text = `$(database) ${dbName}${pending ? '  $(circle-filled) uncommitted' : ''}`;
   status.tooltip = pending
-    ? 'Changes wait for COMMIT (SQLab: Commit) or ROLLBACK. Click to choose another database.'
+    ? 'Changes wait for COMMIT or ROLLBACK. Like SQL*Plus, they are committed when you switch database or close VS Code. Click to choose another database.'
     : 'SQLab database. Click to choose another one.';
   status.show();
 }
@@ -322,10 +348,10 @@ export async function activate(context: vscode.ExtensionContext) {
     vscode.workspace.onDidOpenTextDocument(refreshDiagnostics),
     vscode.workspace.onDidCloseTextDocument(d => diagnostics.delete(d.uri)),
     vscode.workspace.onDidChangeConfiguration(e => { if (e.affectsConfiguration('sqlab')) { applySettings(); refreshAllDiagnostics(); } }),
-    { dispose: () => { saveDatabase(); engine?.close(); } },
+    { dispose: closeDatabase },
   );
 }
 
 export function deactivate() {
-  saveDatabase();
+  closeDatabase();
 }

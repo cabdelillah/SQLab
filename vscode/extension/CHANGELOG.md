@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.1
+
+- Pending INSERT/UPDATE/DELETE are committed when you switch database or close VS Code (like
+  SQL*Plus and the SQLab app), instead of being lost.
+- A `.db` file that isn't a database no longer stops the extension: it is reported and left untouched.
+- Oracle date arithmetic: `date - date` gives days, `date ± n` moves the date.
+- Row triggers may read their own table on a single-row `INSERT … VALUES`, as in Oracle.
+- `SERIAL` (PostgreSQL) now points to `GENERATED ALWAYS AS IDENTITY`.
+- After `FROM`, autocomplete offers only tables.
+
 ## 1.0.0
 
 First release of SQLab for VS Code.

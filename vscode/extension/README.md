@@ -21,7 +21,8 @@ status bar to switch, create a new one, or create the course database **commande
 (client, article, commande, ligne_cmd) with its data.
 
 Like Oracle, `INSERT`, `UPDATE` and `DELETE` wait for `COMMIT` (the status bar shows
-*uncommitted*); `ROLLBACK` undoes them. Run `COMMIT;` or use **SQLab: Commit**.
+*uncommitted*); `ROLLBACK` undoes them. Like SQL*Plus, pending changes are committed when you switch
+database or close VS Code.
 
 ## While you type
 

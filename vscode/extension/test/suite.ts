@@ -63,6 +63,13 @@ export async function run(): Promise<void> {
     const bytes = fs.readFileSync(dbPath);
     check('saved to the .db file', bytes.includes(Buffer.from('t_vscode')), `${bytes.length} bytes`);
 
+    // INSERT without COMMIT, then leave the database: the row is kept, as in the app and SQL*Plus
+    await ed.edit(e => e.replace(new vscode.Range(0, 0, doc.lineCount, 0), "INSERT INTO t_vscode VALUES (2, 'pending');\n"));
+    ed.selection = new vscode.Selection(0, 0, 0, 0);
+    await vscode.commands.executeCommand('sqlab.runStatement');
+    await vscode.commands.executeCommand('sqlab.loadSamples');   // reopens commandes
+    check('pending INSERT kept when leaving', fs.readFileSync(dbPath).includes(Buffer.from('pending')));
+
     // Run Statement on the line under the cursor
     await ed.edit(e => e.replace(new vscode.Range(0, 0, doc.lineCount, 0), 'SELECT COUNT(*) FROM client;\nSELECT * FROM nulle_part;\n'));
     ed.selection = new vscode.Selection(0, 3, 0, 3);
