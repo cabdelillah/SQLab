@@ -103,7 +103,15 @@ compose.desktop {
             description = "Offline Oracle SQL and PL/SQL workbench"
             vendor = "Abdelillah"
             macOS { bundleID = "dz.kay.sqlab"; iconFile.set(project.file("icons/SQLab.icns")) }
-            windows { menuGroup = "SQLab"; perUserInstall = true; upgradeUuid = "6f2a8c1e-4b7d-4e2a-9c3f-5a1d8e0b7c24"; iconFile.set(project.file("icons/SQLab.ico")) }
+            windows {
+                menuGroup = "SQLab"
+                // installs for the current user (no admin); the folder can be changed, e.g. away from a locked D:\
+                perUserInstall = true
+                dirChooser = true
+                shortcut = true
+                upgradeUuid = "6f2a8c1e-4b7d-4e2a-9c3f-5a1d8e0b7c24"
+                iconFile.set(project.file("icons/SQLab.ico"))
+            }
             linux { packageName = "sqlab"; menuGroup = "Development"; iconFile.set(project.file("icons/SQLab.png")) }
         }
     }
