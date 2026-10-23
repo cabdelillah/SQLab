@@ -8,3 +8,5 @@ tsconfig.json
 test/**
 .sqlab/**
 README.dev.md
+.gitignore
+.vscode-test/**

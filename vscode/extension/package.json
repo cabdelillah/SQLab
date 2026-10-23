@@ -2,8 +2,8 @@
   "name": "sqlab",
   "displayName": "SQLab — Oracle SQL & PL/SQL",
   "description": "Run Oracle SQL and PL/SQL offline, with Oracle's error codes, plain-language hints, live checks and autocomplete. No Oracle install needed.",
-  "version": "0.3.4",
-  "publisher": "abdelillah",
+  "version": "1.0.0",
+  "publisher": "cabdelillah",
   "license": "UNLICENSED",
   "icon": "icon.png",
   "engines": {
@@ -181,7 +181,9 @@
     "engine": "cd ../.. && ./gradlew -q :vscode-engine:jsNodeProductionLibraryDistribution",
     "build": "node build.mjs",
     "check": "tsc --noEmit -p .",
-    "package": "node build.mjs && vsce package --no-dependencies --allow-missing-repository"
+    "package": "node build.mjs && vsce package --no-dependencies --allow-missing-repository",
+    "vscode:prepublish": "node build.mjs",
+    "publish": "vsce publish --no-dependencies --allow-missing-repository"
   },
   "devDependencies": {
     "@types/node": "20.14.10",
@@ -193,5 +195,9 @@
   },
   "dependencies": {
     "sql.js": "1.13.0"
+  },
+  "galleryBanner": {
+    "color": "#12201c",
+    "theme": "dark"
   }
 }

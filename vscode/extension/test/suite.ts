@@ -33,7 +33,7 @@ export async function run(): Promise<void> {
   try {
     const doc = await vscode.workspace.openTextDocument(file);
     await vscode.window.showTextDocument(doc);
-    const ext = vscode.extensions.getExtension('abdelillah.sqlab')!;
+    const ext = vscode.extensions.getExtension('cabdelillah.sqlab')!;
     await ext.activate();
     check('activates', ext.isActive);
 
