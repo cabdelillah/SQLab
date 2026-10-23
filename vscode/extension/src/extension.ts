@@ -106,6 +106,7 @@ function run(mode: Mode) {
   ResultsPanel.show(result, dbName, Date.now() - started, (line: number) => goToLine(doc, line));
   refreshAllDiagnostics();
   ModelsPanel.refresh();
+  offerAnotherDatabase(result);
 }
 
 function writeOutput(result: any, doc: vscode.TextDocument) {
@@ -124,6 +125,33 @@ function goToLine(doc: vscode.TextDocument, line: number) {
     ed.selection = new vscode.Selection(pos, pos);
     ed.revealRange(new vscode.Range(pos, pos), vscode.TextEditorRevealType.InCenter);
   });
+}
+
+/**
+ * "Table doesn't exist" on a database that has no tables at all: the student is almost always on the
+ * wrong database (mydb instead of commandes). Offer the one that has tables, or the course database.
+ */
+async function offerAnotherDatabase(result: any) {
+  const missing = (result.log as any[]).some(l => l.kind === 'ERROR' && String(l.text).includes('ORA-00942'));
+  if (!missing || engine.tables().length > 0) return;
+  const others = databases().filter(d => d !== dbName && tableCount(d) > 0);
+  const choices = others.includes('commandes') ? ['commandes', ...others.filter(d => d !== 'commandes')] : others;
+  const buttons = [...choices.slice(0, 2).map(d => `Use ${d}`), ...(databases().includes('commandes') ? [] : ['Create the course database'])];
+  const pick = await vscode.window.showWarningMessage(`"${dbName}" has no tables yet. Did you mean another database?`, ...buttons);
+  if (!pick) return;
+  if (pick.startsWith('Use ')) openDatabase(pick.slice(4));
+  else loadSamples();
+}
+
+/** Tables in a database file, without opening a session on it. */
+function tableCount(name: string): number {
+  try {
+    const d = new SQL.Database(fs.readFileSync(dbFile(name)));
+    try {
+      const r = d.exec("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND substr(name, 1, 6) <> 'sqlab_' AND substr(name, 1, 7) <> 'sqlite_' AND name <> 'dual'");
+      return Number(r[0]?.values?.[0]?.[0] ?? 0);
+    } finally { d.close(); }
+  } catch { return 0; }
 }
 
 // ------------------------------------------------------------------ live checks
