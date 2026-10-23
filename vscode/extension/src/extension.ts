@@ -5,6 +5,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import initSqlJs from 'sql.js';
 import { ResultsPanel } from './results';
+import { DbViewer } from './dbviewer';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const kotlin = require('../../engine/build/dist/js/productionLibrary/sqlab-engine.js').dz.kay.sqlab.vscode;
@@ -221,6 +222,22 @@ function loadSamples() {
     : 'SQLab: database "commandes" created (client, article, commande, ligne_cmd).');
 }
 
+/** "Use in SQLab" from the .db viewer: open it; a file from elsewhere is copied into .sqlab first. */
+function useDatabaseFile(file: string) {
+  const name = path.basename(file).replace(/\.(db|sqlite3?)$/i, '').replace(/[^A-Za-z0-9_-]/g, '_');
+  if (path.resolve(path.dirname(file)) !== path.resolve(storage.fsPath)) {
+    let target = name;
+    for (let i = 2; databases().includes(target); i++) target = `${name}_${i}`;
+    fs.mkdirSync(storage.fsPath, { recursive: true });
+    fs.copyFileSync(file, dbFile(target));
+    openDatabase(target);
+    vscode.window.showInformationMessage(`SQLab: copied into your project as "${target}" and opened. The original file is unchanged.`);
+    return;
+  }
+  openDatabase(name);
+  vscode.window.setStatusBarMessage(`SQLab: using ${name}`, 3000);
+}
+
 function transaction(word: 'COMMIT' | 'ROLLBACK') {
   if (!engine) return;
   engine.runScript(word);
@@ -252,6 +269,8 @@ export async function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand('sqlab.loadSamples', loadSamples),
     vscode.commands.registerCommand('sqlab.commit', () => transaction('COMMIT')),
     vscode.commands.registerCommand('sqlab.rollback', () => transaction('ROLLBACK')),
+    vscode.window.registerCustomEditorProvider(DbViewer.viewType, new DbViewer(() => SQL, kotlin, useDatabaseFile),
+      { webviewOptions: { retainContextWhenHidden: true } }),
     vscode.languages.registerCompletionItemProvider(languages.map(language => ({ language })), completion, '.', '%'),
     vscode.workspace.onDidChangeTextDocument(e => scheduleDiagnostics(e.document)),
     vscode.workspace.onDidOpenTextDocument(refreshDiagnostics),

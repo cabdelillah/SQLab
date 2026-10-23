@@ -2,7 +2,7 @@
   "name": "sqlab",
   "displayName": "SQLab — Oracle SQL & PL/SQL",
   "description": "Run Oracle SQL and PL/SQL offline, with Oracle's error codes, plain-language hints, live checks and autocomplete. No Oracle install needed.",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "publisher": "abdelillah",
   "license": "UNLICENSED",
   "icon": "icon.png",
@@ -26,7 +26,8 @@
   "activationEvents": [
     "onLanguage:sql",
     "onLanguage:oracle-sql",
-    "onLanguage:plsql"
+    "onLanguage:plsql",
+    "onCustomEditor:sqlab.dbViewer"
   ],
   "contributes": {
     "languages": [
@@ -140,7 +141,25 @@
           "description": "Check SQL and PL/SQL against Oracle's rules while you type (shown in Problems)."
         }
       }
-    }
+    },
+    "customEditors": [
+      {
+        "viewType": "sqlab.dbViewer",
+        "displayName": "SQLab Database",
+        "selector": [
+          {
+            "filenamePattern": "*.db"
+          },
+          {
+            "filenamePattern": "*.sqlite"
+          },
+          {
+            "filenamePattern": "*.sqlite3"
+          }
+        ],
+        "priority": "default"
+      }
+    ]
   },
   "scripts": {
     "engine": "cd ../.. && ./gradlew -q :vscode-engine:jsNodeProductionLibraryDistribution",

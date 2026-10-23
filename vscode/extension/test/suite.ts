@@ -79,6 +79,19 @@ export async function run(): Promise<void> {
       await sleep(2500);
       require('node:child_process').execSync(`screencapture -x "${process.env.SQLAB_SHOT}"`);
     }
+
+    // the .db viewer: opens the file read-only, never writes it
+    const before = fs.statSync(dbPath).mtimeMs;
+    await vscode.commands.executeCommand('vscode.openWith', vscode.Uri.file(dbPath), 'sqlab.dbViewer');
+    await sleep(1500);
+    check('.db viewer opens', vscode.window.tabGroups.all.some(g => g.tabs.some(t => t.label === 'commandes.db')));
+    check('.db viewer leaves the file alone', fs.statSync(dbPath).mtimeMs === before);
+    if (process.env.SQLAB_SHOT2) {
+      await vscode.commands.executeCommand('workbench.action.closeSidebar');
+      await vscode.commands.executeCommand('workbench.action.closeAuxiliaryBar');
+      await sleep(800);
+      require('node:child_process').execSync(`screencapture -x "${process.env.SQLAB_SHOT2}"`);
+    }
   } catch (e: any) {
     report.push('ERROR ' + (e?.stack ?? e));
   }
