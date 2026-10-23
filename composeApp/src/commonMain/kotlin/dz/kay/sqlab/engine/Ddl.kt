@@ -104,6 +104,9 @@ object Ddl {
                 "DATETIME" -> "Use DATE (it holds a time too) or TIMESTAMP."
                 "BOOL" -> "Use NUMBER(1) or CHAR(1)."
                 "BIGINT", "TINYINT", "MEDIUMINT" -> "Use NUMBER or INTEGER."
+                // PostgreSQL's auto-numbered types
+                "SERIAL", "BIGSERIAL", "SMALLSERIAL" ->
+                    "SERIAL is PostgreSQL. In Oracle: ${col.name.lowercase()} NUMBER GENERATED ALWAYS AS IDENTITY PRIMARY KEY (or a SEQUENCE)."
                 else -> "Oracle has no type $tn. Common types: VARCHAR2(n), NUMBER(p,s), DATE."
             }
             return OraException(902, "invalid datatype", suggestion)

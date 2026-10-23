@@ -200,6 +200,12 @@ class OracleFeaturesTest {
         assertTrue("ORA-04091" in error("INSERT INTO pret SELECT 2, 13 FROM dual"))
     }
 
+    @Test fun postgresSerialPointsToIdentity() {
+        val r = s.run("CREATE TABLE users (id serial PRIMARY KEY, nom VARCHAR2(20));")
+        val e = r.log.first { it.kind == LogKind.ERROR }
+        assertTrue("ORA-00902" in e.text && "GENERATED ALWAYS AS IDENTITY" in e.hint, e.hint)
+    }
+
     @Test fun mergeErrorsLikeOracle() {
         ok("INSERT INTO maj VALUES (2, 260);")
         assertTrue("ORA-30926" in error("MERGE INTO emp e USING maj m ON (e.id = m.id) WHEN MATCHED THEN UPDATE SET e.sal = m.sal"))
