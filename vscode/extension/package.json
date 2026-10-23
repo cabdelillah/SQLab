@@ -2,7 +2,7 @@
   "name": "sqlab",
   "displayName": "SQLab — Oracle SQL & PL/SQL",
   "description": "Run Oracle SQL and PL/SQL offline, with Oracle's error codes, plain-language hints, live checks and autocomplete. No Oracle install needed.",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "publisher": "abdelillah",
   "license": "UNLICENSED",
   "icon": "icon.png",

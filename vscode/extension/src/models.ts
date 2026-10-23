@@ -99,12 +99,12 @@ function mcdSvg(mcd: any, names: Record<string, string>): string {
 function mldHtml(mld: any): string {
   if (!mld.tables.length) return '<p class="empty">This database has no tables yet.</p>';
   const rows = mld.tables.map((t: any) => `<div class="mldline"><b>${esc(t.name.toUpperCase())}</b> (${t.columns.map((c: any) => {
-    const name = c.primaryKey ? `<u>${esc(c.name.toLowerCase())}</u>` : esc(c.name.toLowerCase());
+    const name = c.primaryKey ? `<u class="pk">${esc(c.name.toLowerCase())}</u>` : esc(c.name.toLowerCase());
     return c.references ? `<span class="fk" title="→ ${esc(String(c.references).toUpperCase())}">#${name}</span>` : name;
   }).join(', ')})</div>`).join('');
   const fks = mld.tables.flatMap((t: any) => t.columns.filter((c: any) => c.references)
     .map((c: any) => `<li><code>${esc(t.name.toUpperCase())}.${esc(c.name.toLowerCase())}</code> → <code>${esc(String(c.references).toUpperCase())}</code></li>`));
-  return `${rows}<p class="legend"><u>underlined</u>: primary key · <span class="fk">#</span>: foreign key</p>
+  return `${rows}<p class="legend"><u class="pk">underlined</u>: primary key · <span class="fk">#</span>: foreign key</p>
     ${fks.length ? `<h3>Foreign keys</h3><ul>${fks.join('')}</ul>` : ''}`;
 }
 
@@ -186,6 +186,7 @@ export class ModelsPanel {
   .card { font-size: 11px; font-weight: 700; fill: var(--vscode-charts-blue, #59f); }
   .mldline { font-family: var(--vscode-editor-font-family); font-size: calc(var(--vscode-editor-font-size) + 1px); padding: 5px 0; border-bottom: 1px solid var(--vscode-panel-border); }
   .fk { color: var(--vscode-charts-blue, #59f); }
+  .pk { color: var(--vscode-charts-green, #4c9); font-weight: 600; }
   .legend, .empty { color: var(--vscode-descriptionForeground); }
   h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--vscode-descriptionForeground); margin-top: 16px; }
   code { font-family: var(--vscode-editor-font-family); }
