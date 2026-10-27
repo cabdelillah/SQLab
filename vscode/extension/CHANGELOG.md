@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.2
+
+- MCD: a composite foreign key is one association, with the right cardinality.
+- MCD: specialisations (a sub-type table whose key carries a type column) are shown as one node,
+  **P** for a partition or **X** for an exclusion, linked to the parent and its sub-types.
+- MCD: association nodes no longer hide behind an entity box.
+
 ## 1.0.1
 
 - Pending INSERT/UPDATE/DELETE are committed when you switch database or close VS Code (like

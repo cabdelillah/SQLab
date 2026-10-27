@@ -672,18 +672,40 @@ class Session(val conn: SqlConnection) : SqlContext {
 
     // ------------------------------------------------------------------ schema info for the UI
 
-    data class TableInfo(val name: String, val columns: List<ColumnInfo>, val rowCount: Long, val foreignKeys: List<Pair<String, String>>)
+    /** One foreign key, however many columns it has: (num_contrat, num_ss) → CONTRAT(num_contrat, num_ss). */
+    data class ForeignKey(val table: String, val columns: List<String>, val refColumns: List<String>)
+
+    /**
+     * [fks] keeps composite foreign keys whole; [checkIn] is, per column, how many values its
+     * CHECK (col IN (…)) allows (it tells a partition of sub-types from a mere exclusion);
+     * [fixedColumns] hold one value only, CHECK (col = 'X') or DEFAULT 'X': the type column of a sub-type.
+     */
+    data class TableInfo(
+        val name: String, val columns: List<ColumnInfo>, val rowCount: Long, val foreignKeys: List<Pair<String, String>>,
+        val fks: List<ForeignKey> = emptyList(), val checkIn: Map<String, Int> = emptyMap(),
+        val fixedColumns: Set<String> = emptySet(),
+    )
     data class ColumnInfo(val name: String, val type: String, val notNull: Boolean, val pk: Boolean, val fkTarget: String?)
     data class ObjectInfo(val name: String, val type: String, val tableName: String?, val status: String, val source: String)
 
     fun schema(): List<TableInfo> = userTables().map { t ->
-        val fks = conn.query("SELECT \"from\", \"table\", \"to\" FROM pragma_foreign_key_list(?)", listOf(t)).rows
-        val fkMap = fks.associate { it[0].toString().uppercase() to "${it[1]}(${it[2] ?: it[0]})" }
+        val fks = conn.query("SELECT \"from\", \"table\", \"to\", id, seq FROM pragma_foreign_key_list(?) ORDER BY id, seq", listOf(t)).rows
+        // a column in two foreign keys keeps the first; the whole keys are in grouped
+        val fkMap = LinkedHashMap<String, String>()
+        fks.forEach { fkMap.getOrPut(it[0].toString().uppercase()) { "${it[1]}(${it[2] ?: it[0]})" } }
+        val grouped = fks.groupBy { it[3].toLongOrZero() }.values.map { rows ->
+            ForeignKey(rows[0][1].toString(), rows.map { it[0].toString() }, rows.map { (it[2] ?: it[0]).toString() })
+        }
+        val sql = conn.query("SELECT sql FROM main.sqlite_master WHERE name = ? COLLATE NOCASE", listOf(t)).single()?.toString() ?: ""
+        val checkIn = Regex("""CHECK\s*\(\s*"?(\w+)"?\s+IN\s*\(([^)]*)\)\s*\)""", RegexOption.IGNORE_CASE).findAll(sql)
+            .associate { m -> m.groupValues[1].uppercase() to Regex("'[^']*'").findAll(m.groupValues[2]).count() }
         val cols = conn.query("SELECT name, type, \"notnull\", pk FROM pragma_table_info(?)", listOf(t)).rows.map {
             ColumnInfo(it[0].toString(), oracleTypeText(it[1].toString()), it[2].toLongOrZero() == 1L, it[3].toLongOrZero() > 0, fkMap[it[0].toString().uppercase()])
         }
         val count = conn.query("SELECT COUNT(*) FROM ${quoteIdent(t)}").single().toLongOrZero()
-        TableInfo(t, cols, count, fks.map { it[0].toString() to it[1].toString() })
+        val fixed = Regex("""CHECK\s*\(\s*"?(\w+)"?\s*=\s*'[^']*'\s*\)""", RegexOption.IGNORE_CASE).findAll(sql).map { it.groupValues[1].uppercase() }.toSet() +
+            conn.query("SELECT name FROM pragma_table_info(?) WHERE substr(dflt_value, 1, 1) = char(39)", listOf(t)).rows.map { it[0].toString().uppercase() }
+        TableInfo(t, cols, count, fks.map { it[0].toString() to it[1].toString() }, grouped, checkIn, fixed)
     }
 
     /** SQLite keeps the declared type as typed ("NUMBER (5)"); show it the way Oracle writes it ("NUMBER(5)"). */

@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.CenterFocusStrong
@@ -235,6 +236,12 @@ private fun layout(mcd: Merise.Mcd): McdLayout {
         val k = (p.x.roundToInt() / 20) to (p.y.roundToInt() / 20)
         val n = used.getOrElse(k) { 0 }; used[k] = n + 1
         if (n > 0) p = p.copy(y = p.y + (if (n % 2 == 1) 1 else -1) * 46f * ((n + 1) / 2))
+        // a node that lands on an entity box (the average of its entities can be one of them) moves above it
+        for (e in mcd.entities) {
+            val c = ent[e.name.uppercase()] ?: continue
+            val h = 34f + e.attributes.size * 19f
+            if (abs(p.x - c.x) < ENTITY_W.value / 2 + 20 && abs(p.y - c.y) < h / 2 + 20) { p = p.copy(y = c.y - h / 2 - 34f); break }
+        }
         a.id to p
     }
     return McdLayout(ent, assoc, CELL_W * cols, CELL_H * rows)
@@ -326,6 +333,8 @@ internal fun McdDiagram(mcd: Merise.Mcd, names: Map<String, String>, hint: Strin
                             val bend = if (a.legs.size == 2 && a.legs[0].entity.equals(a.legs[1].entity, true)) (if (legIndex == 0) -40f else 40f) * density.density else 0f
                             val from = epx.copy(x = epx.x + bend)
                             drawLine(colors.outline, from, apx, strokeWidth = 1.5f * density.density)
+                            // a specialisation has no cardinalities
+                            if (leg.cardinality.isBlank()) return@forEachIndexed
                             // the cardinality sits just outside the entity box, along the link
                             val size = sizes[leg.entity.uppercase()] ?: IntSize((ENTITY_W.toPx()).toInt(), (80.dp.toPx()).toInt())
                             val d = apx - from
@@ -352,7 +361,8 @@ internal fun McdDiagram(mcd: Merise.Mcd, names: Map<String, String>, hint: Strin
                 // associations
                 for (a in mcd.associations) {
                     val p = lay.associations[a.id] ?: continue
-                    AssociationBox(names[a.id] ?: a.defaultName, a.attributes, Modifier.centeredAt(p, density.density)) { onAssociation?.invoke(a) }
+                    if (a.isa) IsaBox(a.constraint ?: "", Modifier.centeredAt(p, density.density))
+                    else AssociationBox(names[a.id] ?: a.defaultName, a.attributes, Modifier.centeredAt(p, density.density)) { onAssociation?.invoke(a) }
                 }
             }
         }
@@ -378,6 +388,16 @@ private fun Modifier.centeredAt(p: Offset, density: Float) = this.then(
         }
     },
 )
+
+/** A specialisation: the sub-types below share the parent's identifier; P = partition, X = exclusion. */
+@Composable
+private fun IsaBox(constraint: String, modifier: Modifier) {
+    val colors = MaterialTheme.colorScheme
+    Box(
+        modifier.size(34.dp).clip(CircleShape).background(colors.surfaceContainerHighest).border(2.dp, colors.tertiary, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) { Text(constraint, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = colors.tertiary) }
+}
 
 @Composable
 private fun EntityBox(e: Merise.Entity, modifier: Modifier) {

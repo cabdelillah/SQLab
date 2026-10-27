@@ -181,7 +181,7 @@ class SqlabEngine(db: dynamic) {
         }.toTypedArray()
         o.associations = m.associations.map { a ->
             val j: dynamic = js("({})")
-            j.id = a.id; j.name = a.defaultName
+            j.id = a.id; j.name = a.defaultName; j.isa = a.isa; j.constraint = a.constraint
             j.legs = a.legs.map { l -> val k: dynamic = js("({})"); k.entity = l.entity; k.cardinality = l.cardinality; k }.toTypedArray()
             j.attributes = a.attributes.toTypedArray()
             j

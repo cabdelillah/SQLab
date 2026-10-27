@@ -58,13 +58,25 @@ function mcdSvg(mcd: any, names: Record<string, string>): string {
   if (!mcd.entities.length) return '<p class="empty">This database has no tables yet: create some, then come back.</p>';
   const L = layout(mcd);
   const boxH = (e: any) => HEAD_H + 8 + e.attributes.length * ROW_H;
+  // a node that lands on an entity box (the average of its entities can be one of them) moves above it
+  for (const [id, p] of L.assoc) {
+    for (const e of mcd.entities) {
+      const c = L.ent.get(e.name.toUpperCase())!;
+      const h = boxH(e);
+      if (Math.abs(p.x - c.x) < ENTITY_W / 2 + 20 && Math.abs(p.y - c.y) < h / 2 + 20) {
+        L.assoc.set(id, { x: p.x, y: c.y - h / 2 - 34 });
+        break;
+      }
+    }
+  }
   const byName = new Map<string, any>(mcd.entities.map((e: any) => [e.name.toUpperCase(), e]));
   const lines: string[] = [], labels: string[] = [], boxes: string[] = [], ovals: string[] = [];
   for (const a of mcd.associations) {
     const p = L.assoc.get(a.id)!;
     const name = names[a.id] || a.name;
-    const w = Math.max(90, name.length * 8 + 30, ...a.attributes.map((t: string) => t.length * 7 + 26));
-    const h = 30 + a.attributes.length * 15;
+    // a specialisation is a small round node (P partition, X exclusion), without cardinalities
+    const w = a.isa ? 34 : Math.max(90, name.length * 8 + 30, ...a.attributes.map((t: string) => t.length * 7 + 26));
+    const h = a.isa ? 34 : 30 + a.attributes.length * 15;
     a.legs.forEach((l: any, i: number) => {
       const e = byName.get(l.entity.toUpperCase()); const c = L.ent.get(l.entity.toUpperCase());
       if (!e || !c) return;
@@ -73,12 +85,18 @@ function mcdSvg(mcd: any, names: Record<string, string>): string {
         ? { x: c.x + (i === 0 ? -ENTITY_W / 4 : ENTITY_W / 4), y: c.y } : c;
       const from = edge(target, ENTITY_W, boxH(e), p);
       lines.push(`<line x1="${p.x}" y1="${p.y}" x2="${from.x}" y2="${from.y}" class="link"/>`);
+      if (a.isa || !l.cardinality) return;
       // the cardinality sits by the entity, beside the line
       const len = Math.hypot(p.x - from.x, p.y - from.y) || 1;
       const ux = (p.x - from.x) / len, uy = (p.y - from.y) / len;
       const lx = from.x + ux * 22 - uy * 12, ly = from.y + uy * 22 + ux * 12 + 4;
       labels.push(`<text x="${lx}" y="${ly}" class="card" text-anchor="middle">${esc(l.cardinality)}</text>`);
     });
+    if (a.isa) {
+      ovals.push(`<g class="isa"><title>${a.constraint === 'P' ? 'Partition: exactly one sub-type' : 'Exclusion: at most one sub-type'}</title>
+        <circle cx="${p.x}" cy="${p.y}" r="17"/><text x="${p.x}" y="${p.y + 5}" text-anchor="middle">${esc(a.constraint ?? '')}</text></g>`);
+      continue;
+    }
     ovals.push(`<g class="assoc" data-id="${esc(a.id)}"><title>Click to name this association</title>
       <rect x="${p.x - w / 2}" y="${p.y - h / 2}" width="${w}" height="${h}" rx="${Math.min(h / 2, 18)}"/>
       <text x="${p.x}" y="${p.y - h / 2 + 20}" text-anchor="middle" class="aname">${esc(name)}</text>
@@ -184,6 +202,8 @@ export class ModelsPanel {
   .assoc { cursor: pointer; } .assoc:hover rect { stroke-width: 2.4; }
   .aname { font-weight: 600; font-size: 12px; fill: var(--vscode-foreground); } .aattr { font-size: 11px; fill: var(--vscode-descriptionForeground); }
   .card { font-size: 11px; font-weight: 700; fill: var(--vscode-charts-blue, #59f); }
+  .isa circle { fill: var(--vscode-editor-background); stroke: var(--vscode-charts-purple, #b7f); stroke-width: 2; }
+  .isa text { font-weight: 700; font-size: 14px; fill: var(--vscode-charts-purple, #b7f); }
   .mldline { font-family: var(--vscode-editor-font-family); font-size: calc(var(--vscode-editor-font-size) + 1px); padding: 5px 0; border-bottom: 1px solid var(--vscode-panel-border); }
   .fk { color: var(--vscode-charts-blue, #59f); }
   .pk { color: var(--vscode-charts-green, #4c9); font-weight: 600; }

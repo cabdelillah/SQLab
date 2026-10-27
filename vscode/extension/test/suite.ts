@@ -109,6 +109,20 @@ export async function run(): Promise<void> {
     await sleep(1200);
     check('MLD panel opens', vscode.window.tabGroups.all.some(g => g.tabs.some(t => t.label.startsWith('MLD'))));
     if (process.env.SQLAB_SHOT4) require('node:child_process').execSync(`screencapture -x "${process.env.SQLAB_SHOT4}"`);
+
+    // optional: the mutuelle schema's MCD, for a look at specialisations and composite keys
+    if (process.env.SQLAB_MUTUELLE && process.env.SQLAB_SHOT5) {
+      const ed5 = await vscode.window.showTextDocument(doc);
+      await ed5.edit(e => e.replace(new vscode.Range(0, 0, doc.lineCount, 0), fs.readFileSync(process.env.SQLAB_MUTUELLE!, 'utf8')));
+      await vscode.commands.executeCommand('sqlab.runScript');
+      await vscode.commands.executeCommand('sqlab.showMcd');
+      await vscode.commands.executeCommand('workbench.action.closeSidebar');
+      await vscode.commands.executeCommand('workbench.action.closeAuxiliaryBar');
+      await vscode.commands.executeCommand('workbench.action.focusSecondEditorGroup');
+      await vscode.commands.executeCommand('workbench.action.toggleMaximizeEditorGroup');
+      await sleep(2000);
+      require('node:child_process').execSync(`screencapture -x "${process.env.SQLAB_SHOT5}"`);
+    }
   } catch (e: any) {
     report.push('ERROR ' + (e?.stack ?? e));
   }
