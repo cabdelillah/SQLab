@@ -36,6 +36,13 @@ class McdShotTest {
                 }
                 sc.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Release, androidx.compose.ui.geometry.Offset(x + 300f, y + 250f), timeMillis = t / 1_000_000 + 16)
             }
+            // optional: a tap at SQLAB_MCD_TAP ("x,y"), on the background it hides the legend and the hint
+            System.getenv("SQLAB_MCD_TAP")?.split(",")?.map { it.trim().toFloat() }?.let { (x, y) ->
+                val p = androidx.compose.ui.geometry.Offset(x, y)
+                sc.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Press, p, timeMillis = 1_000)
+                sc.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Release, p, timeMillis = 1_050)
+                sc.render(1_500_000_000)
+            }
             val img = sc.render(2_000_000_000)
             File(out).writeBytes(img.encodeToData(EncodedImageFormat.PNG)!!.bytes)
         }

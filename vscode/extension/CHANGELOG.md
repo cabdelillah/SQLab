@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.8
+
+- MCD: click the hint or the legend to hide them (the diagram gets the space); the ⓘ button brings them back.
+
 ## 1.0.7
 
 - SQL*Plus `BREAK ON column [SKIP n]` and `CLEAR BREAKS`: a column shows its value only when it changes
