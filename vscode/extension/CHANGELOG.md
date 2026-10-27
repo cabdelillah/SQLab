@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.5
+
+- **HELP** in a script: `HELP` lists every command SQLab runs, with an example; `HELP PLSQL`, `HELP TYPES`,
+  `HELP DICTIONARY`… show one topic, and `HELP NVL` or `HELP TRIGGER` finds a command.
+
 ## 1.0.4
 
 - **CREATE TYPE**: object types (`AS OBJECT`), `VARRAY(n) OF` and nested tables (`TABLE OF`), as column types or

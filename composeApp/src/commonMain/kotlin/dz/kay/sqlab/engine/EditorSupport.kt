@@ -3,7 +3,7 @@ package dz.kay.sqlab.engine
 /** Keyword lists shared by highlighting, completion and formatting. */
 object Keywords {
     val sql = setOf(
-        "SELECT", "FROM", "WHERE", "AND", "OR", "NOT", "NULL", "IS", "IN", "LIKE", "BETWEEN", "AS", "ON", "JOIN",
+        "HELP", "SELECT", "FROM", "WHERE", "AND", "OR", "NOT", "NULL", "IS", "IN", "LIKE", "BETWEEN", "AS", "ON", "JOIN",
         "INNER", "LEFT", "RIGHT", "FULL", "OUTER", "CROSS", "NATURAL", "USING", "GROUP", "BY", "ORDER", "HAVING",
         "DISTINCT", "UNION", "ALL", "INTERSECT", "MINUS", "INSERT", "INTO", "VALUES", "UPDATE", "SET", "DELETE",
         "CREATE", "TABLE", "VIEW", "INDEX", "SEQUENCE", "DROP", "ALTER", "ADD", "MODIFY", "RENAME", "TO", "COLUMN",

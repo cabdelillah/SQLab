@@ -275,6 +275,18 @@ class Session(val conn: SqlConnection) : SqlContext {
                 log += LogLine(LogKind.MESSAGE, msg.ifEmpty { "PL/SQL procedure successfully completed." }, u.startLine)
             }
             "PROMPT" -> log += LogLine(LogKind.OUTPUT, u.text.trim().substringAfter(' ', ""), u.startLine)
+            "HELP" -> {
+                val word = sig.drop(1).joinToString(" ") { it.text }.ifBlank { null }
+                val grid = Help.answer(word, u.startLine)
+                if (grid == null) {
+                    // SQL*Plus's own message (its SP2 codes have 4 digits)
+                    log += LogLine(LogKind.WARNING, "SP2-0172: No HELP matching this topic was found.", u.startLine,
+                        Lang.m("Type HELP alone to see every topic.", "Tapez HELP seul pour voir tous les thèmes."))
+                    return
+                }
+                if (word == null) log += LogLine(LogKind.INFO, Help.intro(), u.startLine)
+                grids += grid
+            }
             "SHOW" -> {
                 if (sig.getOrNull(1)?.isWord("ERRORS", "ERR") == true) {
                     val rs = conn.query("SELECT name, type, errors FROM sqlab_objects WHERE errors IS NOT NULL AND errors <> ''")
