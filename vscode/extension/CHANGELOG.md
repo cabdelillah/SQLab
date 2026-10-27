@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.9
+
+- MCD: only the ⓘ button hides or shows the hint and the legend; clicks on the diagram and the text are left alone.
+
 ## 1.0.8
 
 - MCD: click the hint or the legend to hide them (the diagram gets the space); the ⓘ button brings them back.

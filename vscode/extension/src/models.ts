@@ -202,7 +202,7 @@ export class ModelsPanel {
   private static html(kind: Kind, db: string, body: string): string {
     const nonce = Math.random().toString(36).slice(2);
     const hint = kind === 'mcd'
-      ? 'Drag a box or an association to move it and see what\'s under it. Click this text to hide it. Pinch to zoom, slide or drag the background to move, double-click to fit. Click an association to name it (usually a verb). Minimums on the n side can\'t be read from the tables: shown as 0,n.'
+      ? 'Drag a box or an association to move it and see what\'s under it. ⓘ hides this text. Pinch to zoom, slide or drag the background to move, double-click to fit. Click an association to name it (usually a verb). Minimums on the n side can\'t be read from the tables: shown as 0,n.'
       : 'Relational model as on exercise sheets.';
     return `<!DOCTYPE html><html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';">
@@ -240,8 +240,7 @@ export class ModelsPanel {
   .canvas { position: relative; }
   body.notext .hint, body.notext .legend-box { display: none; }
   body.notext .canvas { height: calc(100vh - 70px); }
-  body:not(.notext) #info { display: none; }
-  .mcd .hint, .legend-box { cursor: pointer; }
+  body.notext #info { opacity: .6; }
   .legend-box { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0 0 6px; font-size: 11px; color: var(--vscode-descriptionForeground); }
   .legend-box div { display: flex; align-items: center; gap: 8px; } .legend-box svg { flex: none; width: 34px; height: 18px; }
   .lg-ent { fill: var(--vscode-editor-background); stroke: var(--vscode-charts-green, #3c9); } .lg-head { fill: var(--vscode-charts-green, #3c9); }
@@ -257,19 +256,17 @@ export class ModelsPanel {
 </style></head><body>
 <header><span class="db">${esc(db)}</span>
   <button class="pill ${kind === 'mcd' ? 'on' : ''}" data-kind="mcd">MCD</button><button class="pill ${kind === 'mld' ? 'on' : ''}" data-kind="mld">MLD</button>
-  <span class="tools">${kind === 'mcd' ? '<button id="info" title="Show the legend and the hint">ⓘ</button><button id="reset" title="Put every box back where it was">Reset layout</button><button id="out">−</button><button id="fit">Fit</button><button id="in">+</button>' : '<button id="copy">Copy MLD</button>'}</span></header>
-<p class="hint" title="${kind === 'mcd' ? 'Click to hide' : ''}">${esc(hint)}</p>
+  <span class="tools">${kind === 'mcd' ? '<button id="info" title="Hide or show the legend and the hint">ⓘ</button><button id="reset" title="Put every box back where it was">Reset layout</button><button id="out">−</button><button id="fit">Fit</button><button id="in">+</button>' : '<button id="copy">Copy MLD</button>'}</span></header>
+<p class="hint">${esc(hint)}</p>
 ${kind === 'mcd' ? `${body.startsWith('<svg') ? legend() : ''}<div class="canvas" id="canvas">${body}</div>` : body}
 <script nonce="${nonce}">
   const vscode = acquireVsCodeApi();
-  // the hint and the legend hide with a click and come back with ⓘ (remembered)
+  // ⓘ hides or shows the hint and the legend (remembered); clicks elsewhere stay for the diagram
   if (document.getElementById('canvas')) {
     document.body.classList.add('mcd');
     if ((vscode.getState() || {}).noText) document.body.classList.add('notext');
     const showText = on => { document.body.classList.toggle('notext', !on); vscode.setState({ ...(vscode.getState() || {}), noText: !on }); };
-    document.querySelector('.hint')?.addEventListener('click', () => showText(false));
-    document.querySelector('.legend-box')?.addEventListener('click', () => showText(false));
-    document.getElementById('info')?.addEventListener('click', () => showText(true));
+    document.getElementById('info')?.addEventListener('click', () => showText(document.body.classList.contains('notext')));
   }
   const DB = ${JSON.stringify(db)};
   document.querySelectorAll('[data-kind]').forEach(b => b.addEventListener('click', () => vscode.postMessage({ kind: b.dataset.kind })));

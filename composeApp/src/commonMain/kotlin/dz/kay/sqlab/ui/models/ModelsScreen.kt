@@ -12,7 +12,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -349,10 +348,7 @@ internal fun McdDiagram(mcd: Merise.Mcd, names: Map<String, String>, hint: Strin
         var pan by remember(lay, vw, vh) { mutableStateOf(fit().second) }
 
         Box(
-            Modifier.fillMaxSize().pointerInput(Unit) {
-                // a tap on the diagram's background hides the legend and the hint, another brings them back
-                detectTapGestures(onTap = { mcdTextShown = !mcdTextShown })
-            }.pointerInput(lay) {
+            Modifier.fillMaxSize().pointerInput(lay) {
                 detectTransformGestures { centroid, dragged, zoom, _ ->
                     val next = (scale * zoom).coerceIn(0.3f, 3f)
                     // zoom around the fingers, then follow the drag
@@ -452,17 +448,18 @@ internal fun McdDiagram(mcd: Merise.Mcd, names: Map<String, String>, hint: Strin
             }
         }
 
-        if (mcdTextShown) McdLegend(mc, Modifier.align(Alignment.TopStart).padding(8.dp).clickable { mcdTextShown = false })
+        if (mcdTextShown) McdLegend(mc, Modifier.align(Alignment.TopStart).padding(8.dp))
         // overlay: hint and fit button
         Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Bottom) {
-            if (hint != null && mcdTextShown) Text(hint + "  " + tr("(Tap to hide.)"),
-                fontSize = 11.sp, color = colors.outline, modifier = Modifier.weight(1f).clip(RoundedCornerShape(8.dp))
-                    .clickable { mcdTextShown = false }.background(colors.surface.copy(alpha = 0.9f)).padding(8.dp),
-            ) else {
-                // hidden: one tap brings the legend and the hint back
-                IconButton(onClick = { mcdTextShown = true }) { Icon(Icons.Filled.Info, tr("Show the legend and the hint"), tint = colors.outline) }
-                Spacer(Modifier.weight(1f))
+            // only ⓘ shows or hides the legend and the hint: taps on the diagram stay for the diagram
+            IconButton(onClick = { mcdTextShown = !mcdTextShown }) {
+                Icon(Icons.Filled.Info, tr(if (mcdTextShown) "Hide the legend and the hint" else "Show the legend and the hint"),
+                    tint = if (mcdTextShown) colors.primary else colors.outline)
             }
+            if (hint != null && mcdTextShown) Text(hint,
+                fontSize = 11.sp, color = colors.outline, modifier = Modifier.weight(1f).clip(RoundedCornerShape(8.dp))
+                    .background(colors.surface.copy(alpha = 0.9f)).padding(8.dp),
+            ) else Spacer(Modifier.weight(1f))
             if (moved) TextButton(onClick = {
                 lay.entities.forEach { (k, v) -> pos["e:$k"] = v }
                 lay.associations.forEach { (k, v) -> pos["a:$k"] = v }
@@ -473,7 +470,7 @@ internal fun McdDiagram(mcd: Merise.Mcd, names: Map<String, String>, hint: Strin
 
 }
 
-/** The legend and the hint over the diagram; hidden with a tap, for the rest of the session (all diagrams). */
+/** The legend and the hint over the diagram; ⓘ hides or shows them, for the rest of the session (all diagrams). */
 private var mcdTextShown by mutableStateOf(true)
 
 /** Places a node so that its centre is at [at] (in dp) on the diagram. */

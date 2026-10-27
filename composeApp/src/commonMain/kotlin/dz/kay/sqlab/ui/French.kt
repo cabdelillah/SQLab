@@ -370,7 +370,7 @@ internal object French {
         "Candidate key" to "Clé candidate",
         "Candidate keys" to "Clés candidates",
         "Types" to "Types",
-        "(Tap to hide.)" to "(Touchez pour masquer.)",
+        "Hide the legend and the hint" to "Masquer la légende et l'aide",
         "Show the legend and the hint" to "Afficher la légende et l'aide",
         "Reset layout" to "Disposition d'origine",
         "object" to "objet",
