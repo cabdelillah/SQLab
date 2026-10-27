@@ -58,7 +58,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
@@ -68,6 +72,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
@@ -204,6 +209,17 @@ private val ENTITY_W = 170.dp
 private val CELL_W = 380.dp
 private val CELL_H = 270.dp
 
+/** One colour per kind of MCD element, the same as in the VS Code diagram. */
+private class McdColors(val entity: Color, val onEntity: Color, val assoc: Color, val assocFill: Color, val card: Color, val isa: Color, val link: Color)
+
+@Composable
+private fun mcdColors(): McdColors {
+    val c = MaterialTheme.colorScheme
+    val dark = c.surface.luminance() < 0.5f
+    return if (dark) McdColors(Color(0xFF89D185), Color(0xFF14261A), Color(0xFFD18616), Color(0xFF3A2A12), Color(0xFF5AA9FF), Color(0xFFB180D7), c.outline)
+    else McdColors(Color(0xFF2E8B3E), Color.White, Color(0xFFC06A00), Color(0xFFFFF0DC), Color(0xFF1667D9), Color(0xFF8A4FBF), c.outline)
+}
+
 /** Where each node sits on the diagram, in dp from the top-left corner. */
 private class McdLayout(val entities: Map<String, Offset>, val associations: Map<String, Offset>, val width: Dp, val height: Dp)
 
@@ -231,16 +247,19 @@ private fun layout(mcd: Merise.Mcd): McdLayout {
     val assoc = mcd.associations.associate { a ->
         val pts = a.legs.mapNotNull { ent[it.entity.uppercase()] }
         var p = if (pts.isEmpty()) Offset.Zero else Offset(pts.map { it.x }.average().toFloat(), pts.map { it.y }.average().toFloat())
-        if (pts.size >= 2 && pts.distinct().size == 1) p = p.copy(y = p.y - CELL_H.value * 0.42f)   // reflexive association
+        val reflexive = pts.size >= 2 && pts.distinct().size == 1
+        if (reflexive) p = p.copy(y = p.y - CELL_H.value * 0.42f)
         // several associations between the same entities: fan them out
         val k = (p.x.roundToInt() / 20) to (p.y.roundToInt() / 20)
         val n = used.getOrElse(k) { 0 }; used[k] = n + 1
         if (n > 0) p = p.copy(y = p.y + (if (n % 2 == 1) 1 else -1) * 46f * ((n + 1) / 2))
-        // a node that lands on an entity box (the average of its entities can be one of them) moves above it
+        // a node that lands on an entity box moves into the gap on its side (above it for a reflexive one)
         for (e in mcd.entities) {
             val c = ent[e.name.uppercase()] ?: continue
-            val h = 34f + e.attributes.size * 19f
-            if (abs(p.x - c.x) < ENTITY_W.value / 2 + 20 && abs(p.y - c.y) < h / 2 + 20) { p = p.copy(y = c.y - h / 2 - 34f); break }
+            val h = 44f + e.attributes.size * 24f
+            if (abs(p.x - c.x) < ENTITY_W.value / 2 + 20 && abs(p.y - c.y) < h / 2 + 22) {
+                p = p.copy(y = if (reflexive || p.y < c.y) c.y - h / 2 - 44f else c.y + h / 2 + 44f); break
+            }
         }
         a.id to p
     }
@@ -289,16 +308,19 @@ internal fun McdDiagram(mcd: Merise.Mcd, names: Map<String, String>, hint: Strin
     val lay = remember(mcd) { layout(mcd) }
     val sizes = remember(mcd) { mutableStateMapOf<String, IntSize>() }
     val measurer = rememberTextMeasurer()
-    val labelStyle = TextStyle(fontFamily = Mono, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = colors.tertiary)
+    val mc = mcdColors()
+    val labelStyle = TextStyle(fontFamily = Mono, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = mc.card)
 
     BoxWithConstraints(modifier.clipToBounds().background(colors.surface)) {
         val vw = with(density) { maxWidth.toPx() }
         val vh = with(density) { maxHeight.toPx() }
         val cw = with(density) { lay.width.toPx() }
         val ch = with(density) { lay.height.toPx() }
+        // the legend takes the top of the view: the fitted diagram starts below it
+        val top = with(density) { 120.dp.toPx() }
         fun fit(): Pair<Float, Offset> {
-            val s = min(min(vw / cw, vh / ch), 1.2f).coerceAtLeast(0.3f)
-            return s to Offset((vw - cw * s) / 2, (vh - ch * s) / 2)
+            val s = min(min(vw / cw, (vh - top) / ch), 1.2f).coerceAtLeast(0.3f)
+            return s to Offset((vw - cw * s) / 2, top + (vh - top - ch * s) / 2)
         }
         var scale by remember(lay, vw, vh) { mutableStateOf(fit().first) }
         var pan by remember(lay, vw, vh) { mutableStateOf(fit().second) }
@@ -323,34 +345,67 @@ internal fun McdDiagram(mcd: Merise.Mcd, names: Map<String, String>, hint: Strin
             ) {
                 // links and cardinalities, under the nodes
                 Canvas(Modifier.fillMaxSize()) {
+                    val cardLabels = ArrayList<Pair<Offset, String>>()
                     for (a in mcd.associations) {
                         val ap = lay.associations[a.id] ?: continue
                         val apx = Offset(ap.x.dp.toPx(), ap.y.dp.toPx())
+                        val reflexive = a.legs.size == 2 && a.legs[0].entity.equals(a.legs[1].entity, true)
                         a.legs.forEachIndexed { legIndex, leg ->
                             val ep = lay.entities[leg.entity.uppercase()] ?: return@forEachIndexed
                             val epx = Offset(ep.x.dp.toPx(), ep.y.dp.toPx())
-                            // reflexive links bend apart so both legs stay visible
-                            val bend = if (a.legs.size == 2 && a.legs[0].entity.equals(a.legs[1].entity, true)) (if (legIndex == 0) -40f else 40f) * density.density else 0f
-                            val from = epx.copy(x = epx.x + bend)
-                            drawLine(colors.outline, from, apx, strokeWidth = 1.5f * density.density)
-                            // a specialisation has no cardinalities
-                            if (leg.cardinality.isBlank()) return@forEachIndexed
-                            // the cardinality sits just outside the entity box, along the link
                             val size = sizes[leg.entity.uppercase()] ?: IntSize((ENTITY_W.toPx()).toInt(), (80.dp.toPx()).toInt())
+                            // where the line meets the box
+                            fun edgeOf(from: Offset): Offset {
+                                val d = apx - from
+                                val len = sqrt(d.x * d.x + d.y * d.y).coerceAtLeast(1f)
+                                val ux = d.x / len; val uy = d.y / len
+                                val k = min(if (abs(ux) > 0.01f) size.width / 2f / abs(ux) else Float.MAX_VALUE,
+                                    if (abs(uy) > 0.01f) size.height / 2f / abs(uy) else Float.MAX_VALUE)
+                                return from + Offset(ux, uy) * k
+                            }
+                            if (a.isa) {
+                                // condition (specialisation): purple, with an arrow into the parent (the first leg)
+                                val tip = edgeOf(epx)
+                                drawLine(mc.isa, apx, tip, strokeWidth = 2.2f * density.density)
+                                if (legIndex == 0) {
+                                    val d = tip - apx
+                                    val len = sqrt(d.x * d.x + d.y * d.y).coerceAtLeast(1f)
+                                    val u = Offset(d.x / len, d.y / len); val n = Offset(-u.y, u.x)
+                                    val head = 11.dp.toPx(); val half = 6.dp.toPx()
+                                    drawPath(Path().apply {
+                                        moveTo(tip.x, tip.y)
+                                        (tip - u * head + n * half).let { lineTo(it.x, it.y) }
+                                        (tip - u * head - n * half).let { lineTo(it.x, it.y) }
+                                        close()
+                                    }, mc.isa)
+                                }
+                                return@forEachIndexed
+                            }
+                            // a reflexive association curves its two legs to the two upper corners
+                            val from = if (reflexive) Offset(epx.x + (if (legIndex == 0) -1 else 1) * size.width / 3f, epx.y - size.height / 2f) else edgeOf(epx)
+                            if (reflexive) {
+                                val mid = (apx + from) / 2f + Offset((if (legIndex == 0) -30f else 30f) * density.density, 0f)
+                                drawPath(Path().apply { moveTo(apx.x, apx.y); quadraticTo(mid.x, mid.y, from.x, from.y) }, mc.link,
+                                    style = Stroke(1.5f * density.density))
+                            } else drawLine(mc.link, from, apx, strokeWidth = 1.5f * density.density)
+                            if (leg.cardinality.isBlank()) return@forEachIndexed
+                            // the cardinality: a pill just outside the box, beside the link
                             val d = apx - from
                             val len = sqrt(d.x * d.x + d.y * d.y).coerceAtLeast(1f)
                             val ux = d.x / len; val uy = d.y / len
-                            val edge = min(if (abs(ux) > 0.01f) size.width / 2f / abs(ux) else Float.MAX_VALUE,
-                                if (abs(uy) > 0.01f) size.height / 2f / abs(uy) else Float.MAX_VALUE)
-                            // just outside the box, nudged off the line so the line never crosses the text
-                            val side = if (abs(uy) < 0.5f) Offset(0f, -11.dp.toPx()) else Offset(13.dp.toPx(), 0f)
-                            val at = from + Offset(ux, uy) * (edge + 18.dp.toPx()) + side
-                            val label = measurer.measure(leg.cardinality, labelStyle)
-                            drawRoundRect(colors.surface, topLeft = at - Offset(label.size.width / 2f + 4, label.size.height / 2f),
-                                size = androidx.compose.ui.geometry.Size(label.size.width + 8f, label.size.height.toFloat()),
-                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()))
-                            drawText(label, topLeft = at - Offset(label.size.width / 2f, label.size.height / 2f))
+                            val along = min(26.dp.toPx(), len / 3)
+                            cardLabels += from + Offset(ux, uy) * along + Offset(-uy, ux) * 12.dp.toPx() to leg.cardinality
                         }
+                    }
+                    // pills last, so no line runs over them
+                    for ((at, text) in cardLabels) {
+                        val label = measurer.measure(text, labelStyle)
+                        val w = label.size.width + 12.dp.toPx(); val h = label.size.height + 2.dp.toPx()
+                        val tl = at - Offset(w / 2, h / 2)
+                        val r = androidx.compose.ui.geometry.CornerRadius(h / 2)
+                        drawRoundRect(colors.surface, tl, androidx.compose.ui.geometry.Size(w, h), r)
+                        drawRoundRect(mc.card, tl, androidx.compose.ui.geometry.Size(w, h), r, style = Stroke(1.2f * density.density))
+                        drawText(label, topLeft = at - Offset(label.size.width / 2f, label.size.height / 2f))
                     }
                 }
                 // entities
@@ -367,7 +422,8 @@ internal fun McdDiagram(mcd: Merise.Mcd, names: Map<String, String>, hint: Strin
             }
         }
 
-        // overlay: legend and fit button
+        McdLegend(mc, Modifier.align(Alignment.TopStart).padding(8.dp))
+        // overlay: hint and fit button
         Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Bottom) {
             if (hint != null) Text(hint,
                 fontSize = 11.sp, color = colors.outline, modifier = Modifier.weight(1f).clip(RoundedCornerShape(8.dp))
@@ -389,35 +445,66 @@ private fun Modifier.centeredAt(p: Offset, density: Float) = this.then(
     },
 )
 
+/** What each shape means, over the top-left corner of the diagram. */
+@Composable
+private fun McdLegend(mc: McdColors, modifier: Modifier) {
+    val colors = MaterialTheme.colorScheme
+    @Composable fun item(text: String, mark: @Composable () -> Unit) =
+        Row(verticalAlignment = Alignment.CenterVertically) { mark(); Spacer(Modifier.width(6.dp)); Text(text, fontSize = 11.sp, color = colors.onSurfaceVariant) }
+    Column(
+        modifier.clip(RoundedCornerShape(8.dp)).background(colors.surface.copy(alpha = 0.9f)).padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        item(tr("Entity")) { Box(Modifier.size(22.dp, 12.dp).clip(RoundedCornerShape(3.dp)).background(mc.entity)) }
+        item(tr("Association")) { Box(Modifier.size(22.dp, 12.dp).clip(RoundedCornerShape(50)).background(mc.assocFill).border(1.5.dp, mc.assoc, RoundedCornerShape(50))) }
+        item(tr("Cardinality")) { Box(Modifier.size(22.dp, 12.dp).border(1.dp, mc.card, RoundedCornerShape(50))) }
+        item(tr("P: partition, exactly one sub-type")) { IsaMark("P", mc, 14.dp, 9.sp) }
+        item(tr("X: exclusion, at most one")) { IsaMark("X", mc, 14.dp, 9.sp) }
+    }
+}
+
+@Composable
+private fun IsaMark(constraint: String, mc: McdColors, size: Dp, font: androidx.compose.ui.unit.TextUnit) {
+    Box(Modifier.size(size).clip(CircleShape).background(mc.isa), contentAlignment = Alignment.Center) {
+        Text(constraint, fontWeight = FontWeight.ExtraBold, fontSize = font, color = Color.White)
+    }
+}
+
 /** A specialisation: the sub-types below share the parent's identifier; P = partition, X = exclusion. */
 @Composable
 private fun IsaBox(constraint: String, modifier: Modifier) {
-    val colors = MaterialTheme.colorScheme
-    Box(
-        modifier.size(34.dp).clip(CircleShape).background(colors.surfaceContainerHighest).border(2.dp, colors.tertiary, CircleShape),
-        contentAlignment = Alignment.Center,
-    ) { Text(constraint, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = colors.tertiary) }
+    val mc = mcdColors()
+    Box(modifier) { IsaMark(constraint, mc, 32.dp, 15.sp) }
 }
 
 @Composable
 private fun EntityBox(e: Merise.Entity, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
+    val mc = mcdColors()
+    val ids = e.attributes.filter { it.identifier }
+    val rest = e.attributes.filterNot { it.identifier }
     Column(
-        modifier.width(ENTITY_W).clip(RoundedCornerShape(10.dp)).background(colors.surfaceContainerHigh)
-            .border(1.5.dp, colors.primary, RoundedCornerShape(10.dp)),
+        modifier.width(ENTITY_W).clip(RoundedCornerShape(8.dp)).background(colors.surfaceContainerHigh)
+            .border(1.5.dp, mc.entity, RoundedCornerShape(8.dp)),
     ) {
         Text(
-            e.name.uppercase(), Modifier.fillMaxWidth().background(colors.primary.copy(alpha = 0.15f)).padding(horizontal = 10.dp, vertical = 6.dp),
-            fontWeight = FontWeight.Bold, fontSize = 13.sp, fontFamily = Mono, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+            e.name.uppercase(), Modifier.fillMaxWidth().background(mc.entity).padding(horizontal = 10.dp, vertical = 6.dp),
+            fontWeight = FontWeight.Bold, fontSize = 13.sp, fontFamily = Mono, color = mc.onEntity,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
         )
-        HorizontalDivider(color = colors.primary.copy(alpha = 0.6f))
         Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-            e.attributes.forEach { a ->
-                Text(
-                    a.name.lowercase(), fontFamily = Mono, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    textDecoration = if (a.identifier) TextDecoration.Underline else null,
-                    fontWeight = if (a.identifier) FontWeight.SemiBold else FontWeight.Normal,
-                )
+            // identifiers first, marked and underlined, then a divider and the other attributes
+            ids.forEach { a ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(6.dp).clip(CircleShape).background(mc.entity))
+                    Spacer(Modifier.width(5.dp))
+                    Text(a.name.lowercase(), fontFamily = Mono, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        textDecoration = TextDecoration.Underline, fontWeight = FontWeight.Bold, color = colors.onSurface)
+                }
+            }
+            if (ids.isNotEmpty() && rest.isNotEmpty()) HorizontalDivider(Modifier.padding(vertical = 3.dp), color = colors.outlineVariant)
+            rest.forEach { a ->
+                Text(a.name.lowercase(), fontFamily = Mono, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = colors.onSurface)
             }
         }
     }
@@ -426,13 +513,17 @@ private fun EntityBox(e: Merise.Entity, modifier: Modifier) {
 @Composable
 private fun AssociationBox(name: String, attributes: List<String>, modifier: Modifier, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
+    val mc = mcdColors()
     Column(
-        modifier.widthIn(min = 90.dp, max = 160.dp).clip(RoundedCornerShape(50)).background(colors.secondaryContainer)
-            .border(1.5.dp, colors.secondary, RoundedCornerShape(50)).clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier.widthIn(min = 96.dp, max = 170.dp).clip(RoundedCornerShape(50)).background(mc.assocFill)
+            .border(1.8.dp, mc.assoc, RoundedCornerShape(50)).clickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = if (attributes.isEmpty()) 8.dp else 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(name, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = colors.onSecondaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        attributes.forEach { Text(it.lowercase(), fontFamily = Mono, fontSize = 11.sp, color = colors.onSecondaryContainer, maxLines = 1) }
+        Text(name, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (attributes.isNotEmpty()) HorizontalDivider(Modifier.width(50.dp).padding(vertical = 3.dp), color = mc.assoc.copy(alpha = 0.5f))
+        attributes.forEach {
+            Text(it.lowercase(), fontFamily = Mono, fontSize = 11.sp, fontStyle = FontStyle.Italic, color = colors.onSurfaceVariant, maxLines = 1)
+        }
     }
 }

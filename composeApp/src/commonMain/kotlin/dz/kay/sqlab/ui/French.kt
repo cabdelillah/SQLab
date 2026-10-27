@@ -369,5 +369,9 @@ internal object French {
         "Its questions will be removed." to "Ses questions seront supprimées.",
         "Candidate key" to "Clé candidate",
         "Candidate keys" to "Clés candidates",
+        "Association" to "Association",
+        "Cardinality" to "Cardinalité",
+        "P: partition, exactly one sub-type" to "P : partition, exactement un sous-type",
+        "X: exclusion, at most one" to "X : exclusion, au plus un",
     )
 }

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.3
+
+- MCD: each element has its own look. Entities are green cards with their identifiers first (🔑, underlined).
+  Associations are orange ovals, with their attributes in italics. Cardinalities are blue pills beside the link.
+  Specialisations are purple **P** / **X** circles, with an arrow to the parent.
+- MCD: a reflexive association curves its two legs; a legend above the diagram says what each shape means.
+
 ## 1.0.2
 
 - MCD: a composite foreign key is one association, with the right cardinality.

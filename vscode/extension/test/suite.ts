@@ -121,7 +121,7 @@ export async function run(): Promise<void> {
       await vscode.commands.executeCommand('workbench.action.focusSecondEditorGroup');
       await vscode.commands.executeCommand('workbench.action.toggleMaximizeEditorGroup');
       await sleep(2000);
-      require('node:child_process').execSync(`screencapture -x "${process.env.SQLAB_SHOT5}"`);
+      if (!process.env.SQLAB_DUMP_HTML) require('node:child_process').execSync(`screencapture -x "${process.env.SQLAB_SHOT5}"`);
     }
   } catch (e: any) {
     report.push('ERROR ' + (e?.stack ?? e));

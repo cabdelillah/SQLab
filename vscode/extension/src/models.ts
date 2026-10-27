@@ -57,61 +57,102 @@ function edge(c: Pt, w: number, h: number, to: Pt): Pt {
 function mcdSvg(mcd: any, names: Record<string, string>): string {
   if (!mcd.entities.length) return '<p class="empty">This database has no tables yet: create some, then come back.</p>';
   const L = layout(mcd);
-  const boxH = (e: any) => HEAD_H + 8 + e.attributes.length * ROW_H;
+  const idCount = (e: any) => e.attributes.filter((a: any) => a.identifier).length;
+  // header, identifiers, a divider when there are other attributes, then those
+  const boxH = (e: any) => HEAD_H + 10 + e.attributes.length * ROW_H + (idCount(e) && idCount(e) < e.attributes.length ? 6 : 0);
   // a node that lands on an entity box (the average of its entities can be one of them) moves above it
   for (const [id, p] of L.assoc) {
     for (const e of mcd.entities) {
       const c = L.ent.get(e.name.toUpperCase())!;
       const h = boxH(e);
-      if (Math.abs(p.x - c.x) < ENTITY_W / 2 + 20 && Math.abs(p.y - c.y) < h / 2 + 20) {
-        L.assoc.set(id, { x: p.x, y: c.y - h / 2 - 34 });
+      if (Math.abs(p.x - c.x) < ENTITY_W / 2 + 24 && Math.abs(p.y - c.y) < h / 2 + 24) {
+        L.assoc.set(id, { x: p.x, y: c.y - h / 2 - 40 });
         break;
       }
     }
   }
   const byName = new Map<string, any>(mcd.entities.map((e: any) => [e.name.toUpperCase(), e]));
-  const lines: string[] = [], labels: string[] = [], boxes: string[] = [], ovals: string[] = [];
+  const links: string[] = [], isaLinks: string[] = [], cards: string[] = [], boxes: string[] = [], nodes: string[] = [];
   for (const a of mcd.associations) {
     const p = L.assoc.get(a.id)!;
     const name = names[a.id] || a.name;
-    // a specialisation is a small round node (P partition, X exclusion), without cardinalities
-    const w = a.isa ? 34 : Math.max(90, name.length * 8 + 30, ...a.attributes.map((t: string) => t.length * 7 + 26));
-    const h = a.isa ? 34 : 30 + a.attributes.length * 15;
+    const reflexive = a.legs.length === 2 && a.legs[0].entity.toUpperCase() === a.legs[1].entity.toUpperCase();
     a.legs.forEach((l: any, i: number) => {
       const e = byName.get(l.entity.toUpperCase()); const c = L.ent.get(l.entity.toUpperCase());
       if (!e || !c) return;
-      // a reflexive association draws its two legs to the two upper corners
-      const target = a.legs.length === 2 && a.legs[0].entity.toUpperCase() === a.legs[1].entity.toUpperCase()
-        ? { x: c.x + (i === 0 ? -ENTITY_W / 4 : ENTITY_W / 4), y: c.y } : c;
-      const from = edge(target, ENTITY_W, boxH(e), p);
-      lines.push(`<line x1="${p.x}" y1="${p.y}" x2="${from.x}" y2="${from.y}" class="link"/>`);
-      if (a.isa || !l.cardinality) return;
-      // the cardinality sits by the entity, beside the line
+      const h = boxH(e);
+      if (a.isa) {
+        // condition (specialisation): purple; the link to the parent ends in an arrow
+        const from = edge(c, ENTITY_W, h, p);
+        isaLinks.push(`<line x1="${p.x}" y1="${p.y}" x2="${from.x}" y2="${from.y}" class="isa-link" ${i === 0 ? 'marker-end="url(#isa-arrow)"' : ''}/>`);
+        return;
+      }
+      // a reflexive association bends its two legs to the two upper corners
+      const target = reflexive ? { x: c.x + (i === 0 ? -ENTITY_W / 3 : ENTITY_W / 3), y: c.y - h / 2 } : c;
+      const from = reflexive ? target : edge(c, ENTITY_W, h, p);
+      if (reflexive) {
+        const mx = (p.x + from.x) / 2 + (i === 0 ? -30 : 30), my = (p.y + from.y) / 2;
+        links.push(`<path d="M ${p.x} ${p.y} Q ${mx} ${my} ${from.x} ${from.y}" class="link"/>`);
+      } else {
+        links.push(`<line x1="${p.x}" y1="${p.y}" x2="${from.x}" y2="${from.y}" class="link"/>`);
+      }
+      if (!l.cardinality) return;
+      // the cardinality: a pill just outside the entity, beside the link
       const len = Math.hypot(p.x - from.x, p.y - from.y) || 1;
       const ux = (p.x - from.x) / len, uy = (p.y - from.y) / len;
-      const lx = from.x + ux * 22 - uy * 12, ly = from.y + uy * 22 + ux * 12 + 4;
-      labels.push(`<text x="${lx}" y="${ly}" class="card" text-anchor="middle">${esc(l.cardinality)}</text>`);
+      // a short link puts it a third of the way, so it stays clear of the association
+      const along = Math.min(26, len / 3);
+      const cx = from.x + ux * along - uy * 12, cy = from.y + uy * along + ux * 12;
+      cards.push(`<g class="card"><rect x="${cx - 16}" y="${cy - 9}" width="32" height="18" rx="9"/><text x="${cx}" y="${cy + 4}" text-anchor="middle">${esc(l.cardinality)}</text></g>`);
     });
     if (a.isa) {
-      ovals.push(`<g class="isa"><title>${a.constraint === 'P' ? 'Partition: exactly one sub-type' : 'Exclusion: at most one sub-type'}</title>
-        <circle cx="${p.x}" cy="${p.y}" r="17"/><text x="${p.x}" y="${p.y + 5}" text-anchor="middle">${esc(a.constraint ?? '')}</text></g>`);
+      const tip = a.constraint === 'P' ? 'Partition (P): every row is exactly one sub-type' : 'Exclusion (X): a row is at most one sub-type';
+      nodes.push(`<g class="isa"><title>${tip}</title><circle cx="${p.x}" cy="${p.y}" r="16"/>
+        <text x="${p.x}" y="${p.y + 5}" text-anchor="middle">${esc(a.constraint ?? '')}</text></g>`);
       continue;
     }
-    ovals.push(`<g class="assoc" data-id="${esc(a.id)}"><title>Click to name this association</title>
-      <rect x="${p.x - w / 2}" y="${p.y - h / 2}" width="${w}" height="${h}" rx="${Math.min(h / 2, 18)}"/>
-      <text x="${p.x}" y="${p.y - h / 2 + 20}" text-anchor="middle" class="aname">${esc(name)}</text>
-      ${a.attributes.map((t: string, k: number) => `<text x="${p.x}" y="${p.y - h / 2 + 36 + k * 15}" text-anchor="middle" class="aattr">${esc(t)}</text>`).join('')}</g>`);
+    // association: an ellipse, its name, its attributes under a divider
+    const rx = Math.max(52, name.length * 4.6 + 22, ...a.attributes.map((t: string) => t.length * 3.9 + 22));
+    const ry = a.attributes.length ? 18 + a.attributes.length * 8 : 17;
+    const top = p.y - ry;
+    nodes.push(`<g class="assoc" data-id="${esc(a.id)}"><title>Click to name this association</title>
+      <ellipse cx="${p.x}" cy="${p.y}" rx="${rx}" ry="${ry}"/>
+      <text x="${p.x}" y="${a.attributes.length ? top + 21 : p.y + 4}" text-anchor="middle" class="aname">${esc(name)}</text>
+      ${a.attributes.length ? `<line x1="${p.x - rx * 0.7}" y1="${top + 28}" x2="${p.x + rx * 0.7}" y2="${top + 28}" class="adiv"/>` : ''}
+      ${a.attributes.map((t: string, k: number) => `<text x="${p.x}" y="${top + 42 + k * 14}" text-anchor="middle" class="aattr">${esc(t)}</text>`).join('')}</g>`);
   }
   for (const e of mcd.entities) {
     const c = L.ent.get(e.name.toUpperCase())!;
     const h = boxH(e), x = c.x - ENTITY_W / 2, y = c.y - h / 2;
-    boxes.push(`<g class="entity"><rect x="${x}" y="${y}" width="${ENTITY_W}" height="${h}" rx="6"/>
-      <rect x="${x}" y="${y}" width="${ENTITY_W}" height="${HEAD_H}" rx="6" class="head"/><rect x="${x}" y="${y + HEAD_H - 6}" width="${ENTITY_W}" height="6" class="head"/>
-      <text x="${c.x}" y="${y + 19}" text-anchor="middle" class="ename">${esc(e.name.toUpperCase())}</text>
-      ${e.attributes.map((a: any, k: number) => `<text x="${x + 12}" y="${y + HEAD_H + 18 + k * ROW_H}" class="attr ${a.identifier ? 'id' : ''}">${esc(a.name.toLowerCase())}</text>`).join('')}</g>`);
+    // identifiers first (key, underlined), a divider, then the other attributes
+    const ids = e.attributes.filter((a: any) => a.identifier), rest = e.attributes.filter((a: any) => !a.identifier);
+    let ty = y + HEAD_H + 18;
+    const rows: string[] = [];
+    for (const a of ids) { rows.push(`<text x="${x + 10}" y="${ty}" class="attr id">🔑 <tspan class="idname">${esc(a.name.toLowerCase())}</tspan></text>`); ty += ROW_H; }
+    if (ids.length && rest.length) { rows.push(`<line x1="${x + 8}" y1="${ty - 12}" x2="${x + ENTITY_W - 8}" y2="${ty - 12}" class="ediv"/>`); ty += 6; }
+    for (const a of rest) { rows.push(`<text x="${x + 12}" y="${ty}" class="attr">${esc(a.name.toLowerCase())}</text>`); ty += ROW_H; }
+    boxes.push(`<g class="entity"><rect x="${x}" y="${y}" width="${ENTITY_W}" height="${h}" rx="8" class="body"/>
+      <path d="M ${x} ${y + HEAD_H} V ${y + 8} Q ${x} ${y} ${x + 8} ${y} H ${x + ENTITY_W - 8} Q ${x + ENTITY_W} ${y} ${x + ENTITY_W} ${y + 8} V ${y + HEAD_H} Z" class="head"/>
+      <text x="${c.x}" y="${y + 19}" text-anchor="middle" class="ename">${esc(e.name.toUpperCase())}</text>${rows.join('')}</g>`);
   }
   return `<svg id="mcd" viewBox="0 0 ${L.width} ${L.height}" xmlns="http://www.w3.org/2000/svg">
-    ${lines.join('')}${ovals.join('')}${boxes.join('')}${labels.join('')}</svg>`;
+    <defs>
+      <marker id="isa-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
+        <path d="M 0 0 L 10 5 L 0 10 z" class="isa-head"/></marker>
+      <filter id="lift" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-opacity="0.25"/></filter>
+    </defs>
+    ${links.join('')}${isaLinks.join('')}${nodes.join('')}${boxes.join('')}${cards.join('')}</svg>`;
+}
+
+/** What each shape means, in a line above the diagram. */
+function legend(): string {
+  return `<div class="legend-box">
+    <div><svg width="34" height="18"><rect x="1" y="1" width="32" height="16" rx="4" class="lg-ent"/><rect x="1" y="1" width="32" height="6" class="lg-head"/></svg>Entity · 🔑 identifier</div>
+    <div><svg width="34" height="18"><ellipse cx="17" cy="9" rx="16" ry="8" class="lg-assoc"/></svg>Association</div>
+    <div><svg width="34" height="18"><rect x="3" y="2" width="28" height="14" rx="7" class="lg-card"/><text x="17" y="13" text-anchor="middle" class="lg-cardt">0,n</text></svg>Cardinality</div>
+    <div><svg width="34" height="18"><circle cx="17" cy="9" r="8" class="lg-isa"/><text x="17" y="13" text-anchor="middle" class="lg-isat">P</text></svg>Partition: exactly one sub-type</div>
+    <div><svg width="34" height="18"><circle cx="17" cy="9" r="8" class="lg-isa"/><text x="17" y="13" text-anchor="middle" class="lg-isat">X</text></svg>Exclusion: at most one</div>
+  </div>`;
 }
 
 function mldHtml(mld: any): string {
@@ -172,6 +213,8 @@ export class ModelsPanel {
       body = `<p class="empty">${esc(e?.message ?? e)}</p>`;
     }
     p.webview.html = ModelsPanel.html(kind, src.db, body);
+    // tests: the page as a file, to look at the diagram without a screenshot
+    if (process.env.SQLAB_DUMP_HTML) require('node:fs').writeFileSync(`${process.env.SQLAB_DUMP_HTML}.${kind}.html`, p.webview.html);
   }
 
   private static html(kind: Kind, db: string, body: string): string {
@@ -190,20 +233,34 @@ export class ModelsPanel {
   .tools { margin-left: auto; display: flex; gap: 4px; }
   .tools button { padding: 2px 9px; border-radius: 3px; border: none; cursor: pointer; background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); }
   .hint { color: var(--vscode-descriptionForeground); font-size: 12px; margin: 0 0 8px; }
-  .canvas { overflow: hidden; border: 1px solid var(--vscode-panel-border); border-radius: 6px; height: calc(100vh - 110px); touch-action: none; }
-  .canvas svg { display: block; width: 100%; height: 100%; cursor: grab; font-family: var(--vscode-editor-font-family); }
-  .canvas svg.dragging { cursor: grabbing; }
-  .link { stroke: var(--vscode-descriptionForeground); stroke-width: 1.4; }
-  .entity rect { fill: var(--vscode-editor-background); stroke: var(--vscode-charts-green, #4c9); stroke-width: 1.4; }
-  .entity rect.head { fill: color-mix(in srgb, var(--vscode-charts-green, #4c9) 22%, var(--vscode-editor-background)); stroke: none; }
-  .ename { font-weight: 700; font-size: 13px; fill: var(--vscode-foreground); }
-  .attr { font-size: 12px; fill: var(--vscode-foreground); } .attr.id { text-decoration: underline; font-weight: 600; }
-  .assoc rect { fill: color-mix(in srgb, var(--vscode-charts-orange, #e90) 30%, var(--vscode-editor-background)); stroke: var(--vscode-charts-orange, #e90); stroke-width: 1.4; }
-  .assoc { cursor: pointer; } .assoc:hover rect { stroke-width: 2.4; }
-  .aname { font-weight: 600; font-size: 12px; fill: var(--vscode-foreground); } .aattr { font-size: 11px; fill: var(--vscode-descriptionForeground); }
-  .card { font-size: 11px; font-weight: 700; fill: var(--vscode-charts-blue, #59f); }
-  .isa circle { fill: var(--vscode-editor-background); stroke: var(--vscode-charts-purple, #b7f); stroke-width: 2; }
-  .isa text { font-weight: 700; font-size: 14px; fill: var(--vscode-charts-purple, #b7f); }
+  .canvas { overflow: hidden; border: 1px solid var(--vscode-panel-border); border-radius: 6px; height: calc(100vh - 136px); touch-action: none; }
+  .canvas svg#mcd { display: block; width: 100%; height: 100%; cursor: grab; font-family: var(--vscode-editor-font-family); }
+  .canvas svg#mcd.dragging { cursor: grabbing; }
+  .link { stroke: var(--vscode-descriptionForeground); stroke-width: 1.5; fill: none; opacity: .8; }
+  .entity .body { fill: var(--vscode-editor-background); stroke: var(--vscode-charts-green, #3c9); stroke-width: 1.6; filter: url(#lift); }
+  .entity .head { fill: var(--vscode-charts-green, #3c9); }
+  .ename { font-weight: 700; font-size: 13px; fill: var(--vscode-editor-background); letter-spacing: .03em; }
+  .attr { font-size: 12px; fill: var(--vscode-foreground); }
+  .attr.id { font-size: 11px; } .attr.id .idname { font-size: 12px; font-weight: 700; text-decoration: underline; }
+  .ediv { stroke: var(--vscode-panel-border); stroke-width: 1; }
+  .assoc ellipse { fill: color-mix(in srgb, var(--vscode-charts-orange, #e90) 18%, var(--vscode-editor-background)); stroke: var(--vscode-charts-orange, #e90); stroke-width: 1.8; filter: url(#lift); }
+  .assoc { cursor: pointer; } .assoc:hover ellipse { stroke-width: 3; }
+  .aname { font-weight: 700; font-size: 12px; fill: var(--vscode-foreground); }
+  .adiv { stroke: var(--vscode-charts-orange, #e90); stroke-width: 1; opacity: .5; }
+  .aattr { font-size: 11px; font-style: italic; fill: var(--vscode-descriptionForeground); }
+  .card rect { fill: var(--vscode-editor-background); stroke: var(--vscode-charts-blue, #59f); stroke-width: 1.2; }
+  .card text { font-size: 11px; font-weight: 700; fill: var(--vscode-charts-blue, #59f); }
+  .isa-link { stroke: var(--vscode-charts-purple, #b7f); stroke-width: 2.2; }
+  .isa-head { fill: var(--vscode-charts-purple, #b7f); }
+  .isa circle { fill: var(--vscode-charts-purple, #b7f); stroke: var(--vscode-editor-background); stroke-width: 2; filter: url(#lift); }
+  .isa text { font-weight: 800; font-size: 15px; fill: var(--vscode-editor-background); }
+  .canvas { position: relative; }
+  .legend-box { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0 0 6px; font-size: 11px; color: var(--vscode-descriptionForeground); }
+  .legend-box div { display: flex; align-items: center; gap: 8px; } .legend-box svg { flex: none; width: 34px; height: 18px; }
+  .lg-ent { fill: var(--vscode-editor-background); stroke: var(--vscode-charts-green, #3c9); } .lg-head { fill: var(--vscode-charts-green, #3c9); }
+  .lg-assoc { fill: color-mix(in srgb, var(--vscode-charts-orange, #e90) 18%, var(--vscode-editor-background)); stroke: var(--vscode-charts-orange, #e90); }
+  .lg-card { fill: none; stroke: var(--vscode-charts-blue, #59f); } .lg-cardt { font-size: 8px; font-weight: 700; fill: var(--vscode-charts-blue, #59f); }
+  .lg-isa { fill: var(--vscode-charts-purple, #b7f); } .lg-isat { font-size: 10px; font-weight: 800; fill: var(--vscode-editor-background); }
   .mldline { font-family: var(--vscode-editor-font-family); font-size: calc(var(--vscode-editor-font-size) + 1px); padding: 5px 0; border-bottom: 1px solid var(--vscode-panel-border); }
   .fk { color: var(--vscode-charts-blue, #59f); }
   .pk { color: var(--vscode-charts-green, #4c9); font-weight: 600; }
@@ -215,7 +272,7 @@ export class ModelsPanel {
   <button class="pill ${kind === 'mcd' ? 'on' : ''}" data-kind="mcd">MCD</button><button class="pill ${kind === 'mld' ? 'on' : ''}" data-kind="mld">MLD</button>
   <span class="tools">${kind === 'mcd' ? '<button id="out">−</button><button id="fit">Fit</button><button id="in">+</button>' : '<button id="copy">Copy MLD</button>'}</span></header>
 <p class="hint">${esc(hint)}</p>
-${kind === 'mcd' ? `<div class="canvas" id="canvas">${body}</div>` : body}
+${kind === 'mcd' ? `${body.startsWith('<svg') ? legend() : ''}<div class="canvas" id="canvas">${body}</div>` : body}
 <script nonce="${nonce}">
   const vscode = acquireVsCodeApi();
   document.querySelectorAll('[data-kind]').forEach(b => b.addEventListener('click', () => vscode.postMessage({ kind: b.dataset.kind })));
