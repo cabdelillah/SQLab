@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.6
+
+- The data dictionary matches Oracle's: every view has Oracle's columns in Oracle's order (`SELECT * FROM user_tables`
+  looks as in SQL*Plus), with row counts, `CREATED` / `LAST_DDL_TIME`, the indexes Oracle makes for primary and unique
+  keys, trigger types and events, view text, `USER_TAB_COMMENTS` / `USER_COL_COMMENTS` (from `COMMENT ON`),
+  `USER_ERRORS`, `SESSION_PRIVS`, `V$VERSION`.
+- `DESC` prints types like SQL*Plus (`NUMBER(38)` for INTEGER, NOT NULL on primary keys).
+- `SHOW TABLES` answers like SQL*Plus (SP2-0158) and shows the Oracle query to use.
+
 ## 1.0.5
 
 - **HELP** in a script: `HELP` lists every command SQLab runs, with an example; `HELP PLSQL`, `HELP TYPES`,

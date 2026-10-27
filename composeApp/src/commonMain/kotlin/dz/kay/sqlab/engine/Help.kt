@@ -33,7 +33,7 @@ object Help {
         Entry("SQLPLUS", "SET SERVEROUTPUT ON", "SET SERVEROUTPUT ON", "Shows DBMS_OUTPUT lines, as in SQL*Plus and SQL Developer.", "Affiche les lignes de DBMS_OUTPUT, comme dans SQL*Plus et SQL Developer."),
         Entry("SQLPLUS", "EXEC procedure(args)", "EXEC augmenter(10)", "Runs one PL/SQL call.", "Exécute un appel PL/SQL."),
         Entry("SQLPLUS", "SHOW ERRORS", "SHOW ERRORS", "Compilation errors of your procedures, functions and triggers.", "Erreurs de compilation des procédures, fonctions et déclencheurs."),
-        Entry("SQLPLUS", "SHOW USER", "SHOW USER", "The current user (SQLAB).", "L'utilisateur courant (SQLAB)."),
+        Entry("SQLPLUS", "SHOW USER · SHOW SERVEROUTPUT", "SHOW USER", "The current user (SQLAB). SHOW TABLES is MySQL: use SELECT * FROM tab;", "L'utilisateur courant (SQLAB). SHOW TABLES est du MySQL : utilisez SELECT * FROM tab;"),
         Entry("SQLPLUS", "PROMPT text", "PROMPT Question 1", "Prints a line in the output.", "Affiche une ligne dans la sortie."),
         Entry("SQLPLUS", "/", "END;\n/", "Ends a PL/SQL block, procedure, function or trigger.", "Termine un bloc PL/SQL, une procédure, une fonction ou un déclencheur."),
 
@@ -68,6 +68,7 @@ object Help {
         Entry("DDL", "CREATE [OR REPLACE] VIEW", "CREATE VIEW v_alger AS SELECT * FROM client WHERE ville = 'Alger';", "A saved query you can SELECT from.", "Une requête enregistrée qu'on interroge avec SELECT."),
         Entry("DDL", "CREATE SEQUENCE · NEXTVAL · CURRVAL", "CREATE SEQUENCE seq_cli START WITH 100; INSERT INTO client (num_cli, nom) VALUES (seq_cli.NEXTVAL, 'Lina');", "Numbers for keys. ALTER SEQUENCE and DROP SEQUENCE too.", "Des numéros pour les clés. Aussi ALTER SEQUENCE et DROP SEQUENCE."),
         Entry("DDL", "CREATE INDEX", "CREATE INDEX idx_nom ON client(nom);", "An index (UNIQUE too); DROP INDEX removes it.", "Un index (UNIQUE aussi) ; DROP INDEX le supprime."),
+        Entry("DDL", "COMMENT ON TABLE · COLUMN", "COMMENT ON COLUMN client.ville IS 'Ville de livraison';", "Documents a table or column; read back in USER_TAB_COMMENTS and USER_COL_COMMENTS.", "Documente une table ou une colonne ; relu dans USER_TAB_COMMENTS et USER_COL_COMMENTS."),
         Entry("DDL", "CREATE USER · GRANT · REVOKE", "GRANT SELECT ON client TO etudiant;", "Checked and answered like Oracle, without effect: SQLab has one user.", "Vérifiés et acceptés comme dans Oracle, sans effet : SQLab n'a qu'un utilisateur."),
 
         Entry("TYPES", "CREATE TYPE … AS OBJECT", "CREATE TYPE adresse_t AS OBJECT (rue VARCHAR2(40), ville VARCHAR2(30));", "An object type, usable as a column type. Methods (TYPE BODY) aren't run yet.", "Un type objet, utilisable comme type de colonne. Les méthodes (TYPE BODY) ne sont pas encore exécutées."),
@@ -103,6 +104,8 @@ object Help {
         Entry("DICTIONARY", "USER_OBJECTS · USER_SOURCE", "SELECT object_name, object_type, status FROM user_objects;", "All your objects; USER_SOURCE has the PL/SQL code line by line.", "Tous vos objets ; USER_SOURCE contient le code PL/SQL ligne par ligne."),
         Entry("DICTIONARY", "USER_VIEWS · USER_SEQUENCES · USER_INDEXES · USER_TRIGGERS", "SELECT sequence_name, last_number FROM user_sequences;", "Your views, sequences, indexes and triggers.", "Vos vues, séquences, index et déclencheurs."),
         Entry("DICTIONARY", "USER_TYPES · USER_TYPE_ATTRS · USER_COLL_TYPES", "SELECT type_name, typecode FROM user_types;", "Your object types and collections.", "Vos types objet et collections."),
+        Entry("DICTIONARY", "USER_TAB_COMMENTS · USER_COL_COMMENTS", "SELECT column_name, comments FROM user_col_comments WHERE table_name = 'CLIENT';", "Comments written with COMMENT ON.", "Les commentaires écrits avec COMMENT ON."),
+        Entry("DICTIONARY", "USER_USERS · ALL_USERS · SESSION_PRIVS · V\$VERSION", "SELECT * FROM session_privs;", "The user, the users, your privileges, and the version (SQLab on SQLite).", "L'utilisateur, les utilisateurs, vos privilèges, et la version (SQLab sur SQLite)."),
         Entry("DICTIONARY", "ALL_… · DBA_…", "SELECT owner, table_name FROM all_tables WHERE owner = USER;", "Same as USER_ with an OWNER column: the open database is the schema of the user SQLAB.", "Comme USER_ avec une colonne OWNER : la base ouverte est le schéma de l'utilisateur SQLAB."),
         Entry("DICTIONARY", "DICTIONARY · DICT", "SELECT * FROM dictionary;", "The list of all these views.", "La liste de toutes ces vues."),
     )

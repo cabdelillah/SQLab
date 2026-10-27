@@ -105,7 +105,7 @@ class Session(val conn: SqlConnection) : SqlContext {
         val version = (try { conn.query("PRAGMA schema_version").single() } catch (_: Exception) { null }).toLongOrZero()
         if (version != dateColumnsVersion) {
             dateColumnsCache = try {
-                conn.query("SELECT DISTINCT upper(p.name) FROM main.sqlite_master m JOIN pragma_table_info(m.name) p " +
+                conn.query("SELECT DISTINCT upper(p.name) FROM (SELECT name, type FROM main.sqlite_master UNION ALL SELECT name, type FROM temp.sqlite_master) m JOIN pragma_table_info(m.name) p " +
                     "WHERE m.type IN ('table', 'view') AND (upper(p.type) LIKE 'DATE%' OR upper(p.type) LIKE 'TIMESTAMP%')")
                     .rows.map { it[0].toString() }.toSet()
             } catch (_: Exception) { emptySet() }
@@ -170,6 +170,7 @@ class Session(val conn: SqlConnection) : SqlContext {
                         // CREATE PROCEDURE/FUNCTION/TRIGGER is DDL: Oracle commits first
                         if (Lexer.significant(u.text).firstOrNull()?.isWord("CREATE") == true) commit()
                         val msg = plsql.runUnit(u.text, u.startLine, log)
+                        Lexer.significant(u.text).takeIf { it.firstOrNull()?.isWord("CREATE") == true }?.let { dictionary.recordDdl(it) }
                         flushDbms(log, u)
                         if (msg.isNotEmpty()) log += LogLine(LogKind.MESSAGE, msg, u.startLine)
                     }
@@ -255,7 +256,7 @@ class Session(val conn: SqlConnection) : SqlContext {
             }
             "DESC", "DESCRIBE" -> {
                 val name = sig.getOrNull(1)?.text ?: throw OraException(0, "Usage: DESC table_name")
-                val rs = conn.query("SELECT name, \"notnull\", type FROM pragma_table_info(?)", listOf(name.trim('"')))
+                val rs = conn.query("SELECT name, \"notnull\" OR pk > 0, type FROM pragma_table_info(?)", listOf(name.trim('"')))
                 if (rs.rows.isEmpty()) {
                     types.describe(name)?.let { grids += it.copy(line = u.startLine); return }
                     val obj = conn.query("SELECT type, source FROM sqlab_objects WHERE name = ?", listOf(name))
@@ -264,7 +265,7 @@ class Session(val conn: SqlConnection) : SqlContext {
                     }
                     throw OraException(4043, "object ${name.uppercase()} does not exist")
                 }
-                val rows = rs.rows.map { listOf(it[0].toString().uppercase(), if (it[1].toLongOrZero() == 1L) "NOT NULL" else "", it[2].toString().uppercase()) }
+                val rows = rs.rows.map { listOf(it[0].toString().uppercase(), if (it[1].toLongOrZero() == 1L) "NOT NULL" else "", describeType(it[2]?.toString() ?: "")) }
                 grids += Grid("DESC ${name.uppercase()}", u.startLine, listOf("Name", "Null?", "Type"), rows, rows.size, 0)
             }
             "EXEC", "EXECUTE" -> {
@@ -293,9 +294,41 @@ class Session(val conn: SqlConnection) : SqlContext {
                     if (rs.rows.isEmpty()) log += LogLine(LogKind.MESSAGE, "No errors.", u.startLine)
                     else rs.rows.forEach { log += LogLine(LogKind.ERROR, "Errors for ${it[1]} ${it[0].toString().uppercase()}:\n${it[2]}", u.startLine) }
                 } else if (sig.getOrNull(1)?.isWord("USER") == true) log += LogLine(LogKind.MESSAGE, "USER is \"SQLAB\"", u.startLine)
+                else if (sig.getOrNull(1)?.isWord("SERVEROUTPUT") == true)
+                    log += LogLine(LogKind.MESSAGE, if (serverOutput) "serveroutput ON SIZE UNLIMITED FORMAT WORD_WRAPPED" else "serveroutput OFF", u.startLine)
+                else {
+                    // SQL*Plus's answer to SHOW TABLES, SHOW DATABASES… (MySQL), with what Oracle does instead
+                    val opt = sig.drop(1).joinToString(" ") { it.text }
+                    val hint = when (sig.getOrNull(1)?.upper) {
+                        "TABLES" -> Lang.m("That's MySQL. In Oracle: SELECT table_name FROM user_tables; (or SELECT * FROM tab;). For the columns: DESC table, or SELECT * FROM user_tab_columns;",
+                            "C'est du MySQL. En Oracle : SELECT table_name FROM user_tables; (ou SELECT * FROM tab;). Pour les colonnes : DESC table, ou SELECT * FROM user_tab_columns;")
+                        "DATABASES", "SCHEMAS" -> Lang.m("That's MySQL. In Oracle you work in your own schema: SELECT username FROM all_users; lists the users (schemas).",
+                            "C'est du MySQL. En Oracle on travaille dans son schéma : SELECT username FROM all_users; liste les utilisateurs (schémas).")
+                        "COLUMNS" -> Lang.m("That's MySQL. In Oracle: DESC table, or SELECT column_name, data_type FROM user_tab_columns WHERE table_name = 'CLIENT';",
+                            "C'est du MySQL. En Oracle : DESC table, ou SELECT column_name, data_type FROM user_tab_columns WHERE table_name = 'CLIENT';")
+                        else -> Lang.m("SHOW knows USER, ERRORS and SERVEROUTPUT here. Type HELP for the rest.", "Ici SHOW connaît USER, ERRORS et SERVEROUTPUT. Tapez HELP pour le reste.")
+                    }
+                    log += LogLine(LogKind.WARNING, "SP2-0158: unknown SHOW option \"$opt\"", u.startLine, hint)
+                }
             }
             "CLEAR", "SPOOL", "REM", "REMARK", "CONNECT", "CONN" -> {}
             else -> if (first.isOp("@")) log += LogLine(LogKind.INFO, "Scripts can't call other files here. Open the file and run it instead.", u.startLine)
+        }
+    }
+
+    /** A column type as SQL*Plus's DESC prints it: NUMBER(4), VARCHAR2(30), NUMBER(38) for INTEGER. */
+    private fun describeType(declared: String): String {
+        val t = declared.uppercase().replace(Regex("\\s+\\("), "(").replace(Regex("\\(\\s+"), "(").replace(Regex("\\s+\\)"), ")").replace(Regex(",\\s+"), ",").trim()
+        val base = t.substringBefore('(')
+        val args = if ('(' in t) "(" + t.substringAfter('(') else ""
+        return when (base) {
+            "INTEGER", "INT", "SMALLINT" -> "NUMBER(38)"
+            "NUMERIC", "DECIMAL", "DEC" -> "NUMBER$args"
+            "VARCHAR" -> "VARCHAR2$args"
+            "REAL" -> "FLOAT(63)"
+            "DOUBLE PRECISION" -> "FLOAT(126)"
+            "TIMESTAMP" -> if (args.isEmpty()) "TIMESTAMP(6)" else t
+            else -> t
         }
     }
 
@@ -324,7 +357,10 @@ class Session(val conn: SqlConnection) : SqlContext {
                 m.cleanup()
             }
         }
-        return executeStatementInner(sig0, binds0)
+        val out = executeStatementInner(sig0, binds0)
+        // CREATED / LAST_DDL_TIME in USER_OBJECTS
+        if (w in setOf("CREATE", "ALTER", "DROP", "RENAME", "TRUNCATE")) dictionary.recordDdl(sig0)
+        return out
     }
 
     /** Users, roles and privileges: checked like Oracle, answered like Oracle, but there is only one user. */
@@ -442,7 +478,7 @@ class Session(val conn: SqlConnection) : SqlContext {
                 }
                 w0 == "SET" && w1 == "TRANSACTION" -> SqlOutcome(message = "Transaction set.")
                 isTransaction -> transactionStatement(sig)
-                w0 == "COMMENT" -> SqlOutcome(message = "Comment created.")
+                w0 == "COMMENT" -> dictionary.comment(sig)
                 w0 == "GRANT" || w0 == "REVOKE" -> SqlOutcome(message = "${w0.lowercase().replaceFirstChar { it.uppercase() }} succeeded. (SQLab has a single user, so privileges have no effect.)")
                 w0 == "CALL" -> {
                     val call = Ddl.join(sig.drop(1))
