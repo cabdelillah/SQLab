@@ -12,6 +12,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -57,6 +59,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -272,7 +275,7 @@ private fun McdView(app: AppState, dbName: String, tables: List<Session.TableInf
     val mcd = remember(tables) { Merise.mcd(tables) }
     var names by remember(dbName) { mutableStateOf(app.associationNames(dbName)) }
     var renaming by remember { mutableStateOf<Merise.Association?>(null) }
-    McdDiagram(mcd, names, tr("Tap an association to name it. Minimums on the n side can't be read from the tables: shown as 0,n."),
+    McdDiagram(mcd, names, tr("Drag a box to move it. Tap an association to name it. Minimums on the n side can't be read from the tables: shown as 0,n."),
         Modifier.fillMaxSize()) { renaming = it }
 
     renaming?.let { a ->
@@ -306,6 +309,24 @@ internal fun McdDiagram(mcd: Merise.Mcd, names: Map<String, String>, hint: Strin
     val colors = MaterialTheme.colorScheme
     val density = LocalDensity.current
     val lay = remember(mcd) { layout(mcd) }
+    // where each node is now (dp): the layout's place until the user drags it; links follow
+    val pos = remember(mcd) {
+        mutableStateMapOf<String, Offset>().apply {
+            lay.entities.forEach { (k, v) -> put("e:$k", v) }
+            lay.associations.forEach { (k, v) -> put("a:$k", v) }
+        }
+    }
+    val moved by remember(mcd) { derivedStateOf { pos.any { (k, v) -> v != (if (k.startsWith("e:")) lay.entities[k.drop(2)] else lay.associations[k.drop(2)]) } } }
+    // a node follows the finger; the drag is in the diagram's own (unscaled) pixels
+    val dpPerPx = 1f / density.density
+    // the last node dragged stays on top, so it can sit over what it was hiding
+    var top by remember(mcd) { mutableStateOf<String?>(null) }
+    fun Modifier.draggable(key: String) = zIndex(if (top == key) 1f else 0f).pointerInput(key) {
+        detectDragGestures(onDragStart = { top = key }) { change, drag ->
+            change.consume()
+            pos[key] = (pos[key] ?: Offset.Zero) + drag * dpPerPx
+        }
+    }
     val sizes = remember(mcd) { mutableStateMapOf<String, IntSize>() }
     val measurer = rememberTextMeasurer()
     val mc = mcdColors()
@@ -347,11 +368,11 @@ internal fun McdDiagram(mcd: Merise.Mcd, names: Map<String, String>, hint: Strin
                 Canvas(Modifier.fillMaxSize()) {
                     val cardLabels = ArrayList<Pair<Offset, String>>()
                     for (a in mcd.associations) {
-                        val ap = lay.associations[a.id] ?: continue
+                        val ap = pos["a:" + a.id] ?: continue
                         val apx = Offset(ap.x.dp.toPx(), ap.y.dp.toPx())
                         val reflexive = a.legs.size == 2 && a.legs[0].entity.equals(a.legs[1].entity, true)
                         a.legs.forEachIndexed { legIndex, leg ->
-                            val ep = lay.entities[leg.entity.uppercase()] ?: return@forEachIndexed
+                            val ep = pos["e:" + leg.entity.uppercase()] ?: return@forEachIndexed
                             val epx = Offset(ep.x.dp.toPx(), ep.y.dp.toPx())
                             val size = sizes[leg.entity.uppercase()] ?: IntSize((ENTITY_W.toPx()).toInt(), (80.dp.toPx()).toInt())
                             // where the line meets the box
@@ -410,14 +431,18 @@ internal fun McdDiagram(mcd: Merise.Mcd, names: Map<String, String>, hint: Strin
                 }
                 // entities
                 for (e in mcd.entities) {
-                    val p = lay.entities[e.name.uppercase()] ?: continue
-                    EntityBox(e, Modifier.centeredAt(p, density.density).onSizeChanged { sizes[e.name.uppercase()] = it })
+                    val key = "e:" + e.name.uppercase()
+                    if (key !in pos) continue
+                    EntityBox(e, Modifier.centeredAt({ pos[key] ?: Offset.Zero }, density.density).draggable(key)
+                        .onSizeChanged { sizes[e.name.uppercase()] = it })
                 }
                 // associations
                 for (a in mcd.associations) {
-                    val p = lay.associations[a.id] ?: continue
-                    if (a.isa) IsaBox(a.constraint ?: "", Modifier.centeredAt(p, density.density))
-                    else AssociationBox(names[a.id] ?: a.defaultName, a.attributes, Modifier.centeredAt(p, density.density)) { onAssociation?.invoke(a) }
+                    val key = "a:" + a.id
+                    if (key !in pos) continue
+                    val at = Modifier.centeredAt({ pos[key] ?: Offset.Zero }, density.density).draggable(key)
+                    if (a.isa) IsaBox(a.constraint ?: "", at)
+                    else AssociationBox(names[a.id] ?: a.defaultName, a.attributes, at) { onAssociation?.invoke(a) }
                 }
             }
         }
@@ -429,17 +454,23 @@ internal fun McdDiagram(mcd: Merise.Mcd, names: Map<String, String>, hint: Strin
                 fontSize = 11.sp, color = colors.outline, modifier = Modifier.weight(1f).clip(RoundedCornerShape(8.dp))
                     .background(colors.surface.copy(alpha = 0.9f)).padding(8.dp),
             ) else Spacer(Modifier.weight(1f))
+            if (moved) TextButton(onClick = {
+                lay.entities.forEach { (k, v) -> pos["e:$k"] = v }
+                lay.associations.forEach { (k, v) -> pos["a:$k"] = v }
+            }) { Text(tr("Reset layout")) }
             IconButton(onClick = { val (s, o) = fit(); scale = s; pan = o }) { Icon(Icons.Filled.CenterFocusStrong, "Fit the diagram") }
         }
     }
 
 }
 
-/** Places a node so that its centre is at [p] (in dp) on the diagram. */
-private fun Modifier.centeredAt(p: Offset, density: Float) = this.then(
+/** Places a node so that its centre is at [at] (in dp) on the diagram. */
+private fun Modifier.centeredAt(at: () -> Offset, density: Float) = this.then(
     Modifier.layout { measurable, constraints ->
         val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
         layout(placeable.width, placeable.height) {
+            // read here, in placement: moving a node re-places it without recomposing the diagram
+            val p = at()
             placeable.place((p.x * density - placeable.width / 2f).roundToInt(), (p.y * density - placeable.height / 2f).roundToInt())
         }
     },

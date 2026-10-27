@@ -37,7 +37,9 @@ class Session(val conn: SqlConnection) : SqlContext {
 
     private val columnCache = HashMap<String, List<String>?>()
     private val translator = SqlTranslator(this)
-    val checks = OracleChecks(columnsOf = { columnsOf(it) }, tables = { userTables() })
+    val types = ObjectTypes(this)
+    val dictionary = Dictionary(this)
+    val checks = OracleChecks(columnsOf = { columnsOf(it) }, tables = { userTables() }, userTypes = { types.all().keys })
     val plsql = PlsqlRuntime(this)
 
     /** Lines added by DBMS_OUTPUT during the current run. */
@@ -63,6 +65,10 @@ class Session(val conn: SqlConnection) : SqlContext {
         conn.execute("CREATE TABLE IF NOT EXISTS sqlab_objects (name TEXT PRIMARY KEY COLLATE NOCASE, type TEXT, table_name TEXT, source TEXT, status TEXT, errors TEXT)")
         // views as the user wrote them (SQLite only keeps the translated version)
         conn.execute("CREATE TABLE IF NOT EXISTS sqlab_view_src (name TEXT PRIMARY KEY COLLATE NOCASE, source TEXT)")
+        // CREATE TYPE: object types and collections (see ObjectTypes)
+        conn.execute("CREATE TABLE IF NOT EXISTS sqlab_types (name TEXT PRIMARY KEY COLLATE NOCASE, kind TEXT, attrs TEXT, elem TEXT, lim INTEGER, source TEXT)")
+        // before 1.3 a CREATE TYPE was stored as a broken PL/SQL object
+        tryExec("DELETE FROM sqlab_objects WHERE type = 'TYPE'")
         conn.execute("CREATE TABLE IF NOT EXISTS dual (dummy VARCHAR2(1))")
         if (conn.query("SELECT COUNT(*) FROM dual").single().toLongOrZero() == 0L) conn.execute("INSERT INTO dual VALUES ('X')")
         // CURRVAL is per session in Oracle
@@ -74,23 +80,8 @@ class Session(val conn: SqlConnection) : SqlContext {
 
     private val hiddenFilter get() = "substr(name, 1, 6) <> 'sqlab_' AND name NOT IN ('dual', 'sqlite_sequence') AND substr(name, 1, 7) <> 'sqlite_'"
 
-    private fun createDictionaryViews() {
-        val views = listOf(
-            "USER_TABLES" to "SELECT upper(name) AS TABLE_NAME FROM main.sqlite_master WHERE type = 'table' AND $hiddenFilter",
-            "USER_VIEWS" to "SELECT upper(name) AS VIEW_NAME, sql AS TEXT FROM main.sqlite_master WHERE type = 'view'",
-            "USER_TAB_COLUMNS" to "SELECT upper(m.name) AS TABLE_NAME, upper(p.name) AS COLUMN_NAME, upper(p.type) AS DATA_TYPE, " +
-                "CASE p.\"notnull\" WHEN 1 THEN 'N' ELSE 'Y' END AS NULLABLE, p.cid + 1 AS COLUMN_ID " +
-                "FROM main.sqlite_master m JOIN pragma_table_info(m.name) p WHERE m.type IN ('table', 'view') AND substr(m.name, 1, 6) <> 'sqlab_' AND m.name NOT IN ('dual', 'sqlite_sequence')",
-            "USER_SEQUENCES" to "SELECT upper(name) AS SEQUENCE_NAME, increment AS INCREMENT_BY, next_value AS LAST_NUMBER FROM sqlab_sequences",
-            "USER_OBJECTS" to "SELECT upper(name) AS OBJECT_NAME, upper(type) AS OBJECT_TYPE, 'VALID' AS STATUS FROM main.sqlite_master WHERE type IN ('table', 'view', 'index') AND $hiddenFilter " +
-                "UNION ALL SELECT upper(name), 'SEQUENCE', 'VALID' FROM sqlab_sequences " +
-                "UNION ALL SELECT upper(name), type, status FROM sqlab_objects",
-            "USER_TRIGGERS" to "SELECT upper(name) AS TRIGGER_NAME, upper(table_name) AS TABLE_NAME, status AS STATUS FROM sqlab_objects WHERE type = 'TRIGGER'",
-            "USER_SOURCE" to "SELECT upper(name) AS NAME, type AS TYPE, source AS TEXT FROM sqlab_objects",
-            "USER_CONSTRAINTS" to "SELECT upper(m.name) AS TABLE_NAME, 'R' AS CONSTRAINT_TYPE, upper(f.\"table\") AS R_TABLE_NAME FROM main.sqlite_master m JOIN pragma_foreign_key_list(m.name) f WHERE m.type = 'table' AND $hiddenFilter",
-        )
-        for ((name, body) in views) tryExec("CREATE TEMP VIEW IF NOT EXISTS $name AS $body")
-    }
+    /** USER_TABLES, USER_CONSTRAINTS, ALL_…, DICTIONARY (see Dictionary). */
+    private fun createDictionaryViews() = dictionary.create()
 
     // ------------------------------------------------------------------ SqlContext
 
@@ -193,7 +184,9 @@ class Session(val conn: SqlConnection) : SqlContext {
                         val rows = outcome.rows
                         if (rows != null) {
                             val ms = mark.elapsedNow().inWholeMilliseconds
-                            val shown = if (rows.rows.size > maxGridRows) rows.rows.subList(0, maxGridRows) else rows.rows
+                            var shown = if (rows.rows.size > maxGridRows) rows.rows.subList(0, maxGridRows) else rows.rows
+                            // object and collection values, as SQL*Plus prints them
+                            if (types.all().isNotEmpty()) shown = shown.map { r -> r.map { types.display(it) } }
                             grids += Grid(firstLine(u.text), u.startLine, rows.columns, shown, rows.rows.size, ms)
                             log += LogLine(LogKind.MESSAGE, rowsSelected(rows.rows.size), u.startLine)
                         } else if (outcome.message.isNotEmpty()) {
@@ -264,6 +257,7 @@ class Session(val conn: SqlConnection) : SqlContext {
                 val name = sig.getOrNull(1)?.text ?: throw OraException(0, "Usage: DESC table_name")
                 val rs = conn.query("SELECT name, \"notnull\", type FROM pragma_table_info(?)", listOf(name.trim('"')))
                 if (rs.rows.isEmpty()) {
+                    types.describe(name)?.let { grids += it.copy(line = u.startLine); return }
                     val obj = conn.query("SELECT type, source FROM sqlab_objects WHERE name = ?", listOf(name))
                     if (obj.rows.isNotEmpty()) {
                         log += LogLine(LogKind.MESSAGE, obj.rows[0][1].toString(), u.startLine); return
@@ -302,7 +296,12 @@ class Session(val conn: SqlConnection) : SqlContext {
     fun executeStatement(sigIn: List<Tok>, binds0: List<Any?>, topLevel: Boolean = false): SqlOutcome {
         if (sigIn.isEmpty()) return SqlOutcome()
         // Oracle's a.x = b.x(+) becomes LEFT JOIN … ON, which SQLite understands
-        val sig0 = ForUpdate.strip(OuterJoins.rewrite(sigIn) { columnsOf(it) })
+        val w0 = sigIn[0].upper
+        dictionary.refresh(sigIn)
+        // object types: constructors, c.adr.ville, TABLE(c.tels)
+        val typed = if (w0 == "SELECT" || w0 == "WITH" || w0 == "INSERT" || w0 == "UPDATE" || w0 == "DELETE" || w0 == "(" ||
+            (w0 == "CREATE" && sigIn.any { it.isWord("VIEW") } && sigIn.none { it.isWord("TYPE") })) types.rewrite(sigIn) else sigIn
+        val sig0 = ForUpdate.strip(OuterJoins.rewrite(typed) { columnsOf(it) })
         val w = sig0[0].upper
         if (w == "SELECT" || w == "WITH" || w == "INSERT" || w == "UPDATE" || w == "DELETE" || w == "(") {
             val m = FunctionMaterializer(this)
@@ -461,7 +460,15 @@ class Session(val conn: SqlConnection) : SqlContext {
         while (sig.getOrNull(i)?.isWord("FORCE", "NOFORCE", "GLOBAL", "TEMPORARY", "PRIVATE") == true) i++
         val what = sig.getOrNull(i)?.upper ?: ""
         return when (what) {
+            "TYPE" -> types.create(sig)
             "TABLE" -> {
+                // CREATE TABLE t OF type: one column per attribute
+                types.objectTableElements(sig)?.let { (name, elements) ->
+                    conn.execute(buildCreateTable(name, elements))
+                    installRounding(name)
+                    invalidateSchema()
+                    return SqlOutcome(message = "Table ${name.uppercase()} created.")
+                }
                 val info = Ddl.parseCreateTable(sig) ?: throw OraException(903, "invalid table name")
                 if (info.asSelect) {
                     conn.execute(translator.translate(sig), binds)
@@ -638,6 +645,7 @@ class Session(val conn: SqlConnection) : SqlContext {
                 return SqlOutcome(message = "${what.lowercase().replaceFirstChar { it.uppercase() }} ${name.uppercase()} dropped.")
             }
             "SYNONYM" -> return SqlOutcome(message = "Synonym dropped.")
+            "TYPE" -> return types.drop(name, sig.any { it.isWord("FORCE") }, ifExists)
             else -> { conn.execute(translator.translate(sig)); invalidateSchema(); return SqlOutcome(message = "Statement executed.") }
         }
     }

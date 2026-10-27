@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.0.4
+
+- **CREATE TYPE**: object types (`AS OBJECT`), `VARRAY(n) OF` and nested tables (`TABLE OF`), as column types or
+  `CREATE TABLE t OF type`. Constructors, `c.adr.ville` (read and `UPDATE … SET c.adr.ville =`), `TABLE(c.tels)`
+  with `COLUMN_VALUE`, `DESC type`, `DROP TYPE [FORCE]`, and Oracle's errors (ORA-02315, ORA-22909, ORA-02303…).
+  Types are listed in the .db viewer.
+- **Data dictionary**: `USER_TABLES`, `ALL_TABLES`, `TAB`, `CAT`, `USER_TAB_COLUMNS`, `USER_CONSTRAINTS` (with names and
+  `SYS_C` names), `USER_CONS_COLUMNS`, `USER_INDEXES`, `USER_OBJECTS`, `USER_SOURCE`, `USER_TYPES`, `USER_TYPE_ATTRS`,
+  `DICTIONARY`… The open database is the schema of the user `SQLAB`.
+- MCD: drag an entity, an association or a P/X node to move it; links follow. **Reset layout** puts them back.
+
 ## 1.0.3
 
 - MCD: each element has its own look. Entities are green cards with their identifiers first (🔑, underlined).

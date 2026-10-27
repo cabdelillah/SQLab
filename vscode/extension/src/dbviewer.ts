@@ -10,7 +10,7 @@ const numeric = /^-?\d+([.,]\d+)?$/;
 const MAX_ROWS = 500;
 
 interface Column { name: string; type: string; pk: boolean; notNull: boolean; fk?: string }
-interface Table { name: string; kind: 'table' | 'view'; columns: Column[]; count: number }
+interface Table { name: string; kind: 'table' | 'view' | 'type'; columns: Column[]; count: number; what?: string }
 
 export class DbViewer implements vscode.CustomReadonlyEditorProvider {
   static readonly viewType = 'sqlab.dbViewer';
@@ -59,7 +59,16 @@ export class DbViewer implements vscode.CustomReadonlyEditorProvider {
         const count = Number(db.exec(`SELECT COUNT(*) FROM "${name}"`)[0]?.values?.[0]?.[0] ?? 0);
         return { name: String(name), kind: type === 'view' ? 'view' : 'table', columns, count };
       });
-      return { tables };
+      // CREATE TYPE: object types and collections, kept by SQLab in sqlab_types
+      const hasTypes = (db.exec(`SELECT 1 FROM sqlite_master WHERE name = 'sqlab_types'`)[0]?.values ?? []).length > 0;
+      const types: Table[] = !hasTypes ? [] : (db.exec(`SELECT name, kind, attrs, elem, lim FROM sqlab_types ORDER BY name`)[0]?.values ?? [])
+        .map(([name, kind, attrs, elem, lim]: any[]) => ({
+          name: String(name), kind: 'type' as const, count: 0,
+          what: kind === 'OBJECT' ? 'object type' : kind === 'VARRAY' ? `VARRAY(${lim}) OF ${elem}` : `TABLE OF ${elem}`,
+          columns: kind !== 'OBJECT' ? [] : String(attrs ?? '').split('\n').filter(Boolean)
+            .map(l => ({ name: l.slice(0, l.indexOf(' ')), type: l.slice(l.indexOf(' ') + 1), notNull: false, pk: false })),
+        }));
+      return { tables: [...tables, ...types] };
     } finally {
       db.close();
     }
@@ -88,10 +97,17 @@ export class DbViewer implements vscode.CustomReadonlyEditorProvider {
     try {
       const { tables } = this.read(file);
       const current = tables.find(t => t.name === selected) ?? tables.find(t => t.kind === 'table') ?? tables[0];
-      const side = tables.map(t => `<a class="tbl ${t === current ? 'on' : ''}" data-table="${esc(t.name)}">
-          <span class="ic">${t.kind === 'view' ? '◇' : '▦'}</span><span class="nm">${esc(t.name.toUpperCase())}</span><span class="ct">${t.count}</span></a>`).join('');
+      const link = (t: Table) => `<a class="tbl ${t === current ? 'on' : ''}" data-table="${esc(t.name)}">
+          <span class="ic">${t.kind === 'view' ? '◇' : t.kind === 'type' ? '◆' : '▦'}</span><span class="nm">${esc(t.name.toUpperCase())}</span><span class="ct">${t.kind === 'type' ? '' : t.count}</span></a>`;
+      const typeList = tables.filter(t => t.kind === 'type');
+      const side = tables.filter(t => t.kind !== 'type').map(link).join('') + (typeList.length ? `<div class="grp">Types</div>${typeList.map(link).join('')}` : '');
       let main = '<p class="empty">No tables yet. Create one with CREATE TABLE in a .sql file, or with SQLab: Create the Course Sample Database.</p>';
-      if (current) {
+      if (current?.kind === 'type') {
+        // a type: its attributes, or what the collection holds
+        main = `<h2>${esc(current.name.toUpperCase())} <span class="meta">${esc(current.what ?? 'type')}</span></h2>` + (current.columns.length
+          ? `<h3>Attributes</h3><table class="cols">${current.columns.map(c => `<tr><td class="cn">${esc(c.name)}</td><td>${esc(c.type)}</td></tr>`).join('')}</table>`
+          : '') + `<p class="meta">Use it as a column type: CREATE TABLE t (…, x ${esc(current.name.toLowerCase())}). See also SELECT * FROM user_types.</p>`;
+      } else if (current) {
         const cols = current.columns.map(c => `<tr><td class="cn">${c.pk ? '<span class="key" title="primary key">🔑</span>' : ''}${esc(c.name.toUpperCase())}</td>
           <td>${esc(c.type.toUpperCase().replace(/\s+\(/, '(').replace(/,\s*/g, ', '))}</td><td>${c.pk ? 'PRIMARY KEY' : c.notNull ? 'NOT NULL' : ''}</td><td>${c.fk ? '→ ' + esc(c.fk.toUpperCase()) : ''}</td></tr>`).join('');
         const data = this.rows(file, current.name) as any;
@@ -120,6 +136,7 @@ export class DbViewer implements vscode.CustomReadonlyEditorProvider {
   a.tbl.on { background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground); }
   .nm { flex: 1; font-family: var(--vscode-editor-font-family); } .ct { color: var(--vscode-descriptionForeground); font-size: 11px; }
   .ic { width: 14px; text-align: center; }
+  .grp { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--vscode-descriptionForeground); padding: 12px 8px 4px; }
   button { display: block; width: calc(100% - 16px); margin: 14px 8px 0; padding: 5px; border: none; border-radius: 3px; cursor: pointer;
     background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
   button.sec { margin-top: 6px; background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); }

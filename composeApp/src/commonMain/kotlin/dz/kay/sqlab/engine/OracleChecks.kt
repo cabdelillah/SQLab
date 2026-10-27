@@ -16,6 +16,8 @@ class OracleChecks(
     private val columnsOf: (String) -> List<String>?,
     /** The user's tables, to suggest a table to join through. */
     private val tables: () -> List<String> = { emptyList() },
+    /** Types made with CREATE TYPE, which columns may use. */
+    private val userTypes: () -> Set<String> = { emptySet() },
 ) {
 
     private val sqliteOnlyFunctions = mapOf(
@@ -117,7 +119,7 @@ class OracleChecks(
         // data types in CREATE TABLE
         Ddl.parseCreateTable(sig)?.let { info ->
             for (c in info.columns) {
-                Ddl.checkType(c)?.let { e -> err(c.allTokens.first(), e) }
+                Ddl.checkType(c, userTypes())?.let { e -> err(c.allTokens.first(), e) }
             }
         }
 

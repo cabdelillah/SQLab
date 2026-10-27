@@ -195,6 +195,8 @@ object ScriptSplitter {
             var p = 1
             if (p < words.size && words[p].isWord("OR")) p += 2
             while (p < words.size && words[p].isWord("EDITIONABLE", "NONEDITIONABLE")) p++
+            // a type spec (not its BODY) has no PL/SQL inside: it ends at its ';' like a table
+            if (p < words.size && words[p].isWord("TYPE") && words.getOrNull(p + 1)?.isWord("BODY") != true) return UnitKind.SQL
             if (p < words.size && words[p].upper in plsqlCreates) return UnitKind.PLSQL
         }
         if (t.type == TokType.WORD && t.upper in commandWords) {

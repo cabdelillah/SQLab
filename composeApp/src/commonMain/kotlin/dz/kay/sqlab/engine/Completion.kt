@@ -56,6 +56,8 @@ class Completion(private val session: Session?) {
             Ctx.TABLE -> {
                 tableNames().forEach { (n, kind) -> out.add(n.lowercase(), kind) }
                 out.add("DUAL", "table")
+                // the data dictionary, for prefixes like USER_ or ALL_
+                if (prefix.length >= 2) Dictionary.views.keys.forEach { out.add(it, "view") }
                 // a subquery can start here too
                 out.add("SELECT", "keyword")
             }

@@ -35,6 +35,7 @@ database or close VS Code.
 
 SQLab runs Oracle's SQL and PL/SQL on SQLite: Oracle data types and functions, `(+)` outer joins,
 `MERGE`, sequences, constraints, views, transactions, blocks, cursors, exceptions, procedures,
-functions and triggers. It is a learning tool: check important work on a real Oracle database.
+functions and triggers, object types (`CREATE TYPE`, `VARRAY`, nested tables) and the data dictionary
+(`USER_TABLES`, `USER_CONSTRAINTS`, `ALL_TAB_COLUMNS`…). It is a learning tool: check important work on a real Oracle database.
 
 Settings: **SQLab: Language** (English / French hints), **Strict Oracle**, **Live Checks**.

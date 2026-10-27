@@ -26,7 +26,7 @@ class AlterTable(private val s: Session) {
                     first.isWord("COLUMN") -> listOf(rest.drop(1))
                     else -> listOf(rest)
                 }
-                if (s.strict) newElements.mapNotNull { Ddl.columnOf(it) }.forEach { c -> Ddl.checkType(c)?.let { throw it } }
+                if (s.strict) newElements.mapNotNull { Ddl.columnOf(it) }.forEach { c -> Ddl.checkType(c, s.types.all().keys)?.let { throw it } }
                 rebuild(table) { els -> els + newElements }
             }
             "MODIFY" -> {

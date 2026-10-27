@@ -71,59 +71,41 @@ function mcdSvg(mcd: any, names: Record<string, string>): string {
       }
     }
   }
-  const byName = new Map<string, any>(mcd.entities.map((e: any) => [e.name.toUpperCase(), e]));
-  const links: string[] = [], isaLinks: string[] = [], cards: string[] = [], boxes: string[] = [], nodes: string[] = [];
+  // nodes are drawn here around their centre; links and cardinalities are drawn by the page script from
+  // the model (data-model), so they follow a node while it is dragged
+  const nodes: string[] = [], boxes: string[] = [];
+  const model: { nodes: Record<string, { x: number; y: number; w: number; h: number }>; links: any[] } = { nodes: {}, links: [] };
   for (const a of mcd.associations) {
     const p = L.assoc.get(a.id)!;
+    const key = 'a:' + a.id;
     const name = names[a.id] || a.name;
     const reflexive = a.legs.length === 2 && a.legs[0].entity.toUpperCase() === a.legs[1].entity.toUpperCase();
     a.legs.forEach((l: any, i: number) => {
-      const e = byName.get(l.entity.toUpperCase()); const c = L.ent.get(l.entity.toUpperCase());
-      if (!e || !c) return;
-      const h = boxH(e);
-      if (a.isa) {
-        // condition (specialisation): purple; the link to the parent ends in an arrow
-        const from = edge(c, ENTITY_W, h, p);
-        isaLinks.push(`<line x1="${p.x}" y1="${p.y}" x2="${from.x}" y2="${from.y}" class="isa-link" ${i === 0 ? 'marker-end="url(#isa-arrow)"' : ''}/>`);
-        return;
-      }
-      // a reflexive association bends its two legs to the two upper corners
-      const target = reflexive ? { x: c.x + (i === 0 ? -ENTITY_W / 3 : ENTITY_W / 3), y: c.y - h / 2 } : c;
-      const from = reflexive ? target : edge(c, ENTITY_W, h, p);
-      if (reflexive) {
-        const mx = (p.x + from.x) / 2 + (i === 0 ? -30 : 30), my = (p.y + from.y) / 2;
-        links.push(`<path d="M ${p.x} ${p.y} Q ${mx} ${my} ${from.x} ${from.y}" class="link"/>`);
-      } else {
-        links.push(`<line x1="${p.x}" y1="${p.y}" x2="${from.x}" y2="${from.y}" class="link"/>`);
-      }
-      if (!l.cardinality) return;
-      // the cardinality: a pill just outside the entity, beside the link
-      const len = Math.hypot(p.x - from.x, p.y - from.y) || 1;
-      const ux = (p.x - from.x) / len, uy = (p.y - from.y) / len;
-      // a short link puts it a third of the way, so it stays clear of the association
-      const along = Math.min(26, len / 3);
-      const cx = from.x + ux * along - uy * 12, cy = from.y + uy * along + ux * 12;
-      cards.push(`<g class="card"><rect x="${cx - 16}" y="${cy - 9}" width="32" height="18" rx="9"/><text x="${cx}" y="${cy + 4}" text-anchor="middle">${esc(l.cardinality)}</text></g>`);
+      if (!L.ent.has(l.entity.toUpperCase())) return;
+      model.links.push({ a: key, e: 'e:' + l.entity.toUpperCase(), isa: !!a.isa, arrow: !!a.isa && i === 0, side: reflexive ? (i === 0 ? -1 : 1) : 0, card: a.isa ? '' : (l.cardinality ?? '') });
     });
     if (a.isa) {
       const tip = a.constraint === 'P' ? 'Partition (P): every row is exactly one sub-type' : 'Exclusion (X): a row is at most one sub-type';
-      nodes.push(`<g class="isa"><title>${tip}</title><circle cx="${p.x}" cy="${p.y}" r="16"/>
-        <text x="${p.x}" y="${p.y + 5}" text-anchor="middle">${esc(a.constraint ?? '')}</text></g>`);
+      model.nodes[key] = { x: p.x, y: p.y, w: 32, h: 32 };
+      nodes.push(`<g class="node isa" data-node="${esc(key)}"><title>${tip}</title><circle cx="0" cy="0" r="16"/>
+        <text x="0" y="5" text-anchor="middle">${esc(a.constraint ?? '')}</text></g>`);
       continue;
     }
     // association: an ellipse, its name, its attributes under a divider
     const rx = Math.max(52, name.length * 4.6 + 22, ...a.attributes.map((t: string) => t.length * 3.9 + 22));
     const ry = a.attributes.length ? 18 + a.attributes.length * 8 : 17;
-    const top = p.y - ry;
-    nodes.push(`<g class="assoc" data-id="${esc(a.id)}"><title>Click to name this association</title>
-      <ellipse cx="${p.x}" cy="${p.y}" rx="${rx}" ry="${ry}"/>
-      <text x="${p.x}" y="${a.attributes.length ? top + 21 : p.y + 4}" text-anchor="middle" class="aname">${esc(name)}</text>
-      ${a.attributes.length ? `<line x1="${p.x - rx * 0.7}" y1="${top + 28}" x2="${p.x + rx * 0.7}" y2="${top + 28}" class="adiv"/>` : ''}
-      ${a.attributes.map((t: string, k: number) => `<text x="${p.x}" y="${top + 42 + k * 14}" text-anchor="middle" class="aattr">${esc(t)}</text>`).join('')}</g>`);
+    model.nodes[key] = { x: p.x, y: p.y, w: rx * 2, h: ry * 2 };
+    nodes.push(`<g class="node assoc" data-node="${esc(key)}" data-id="${esc(a.id)}"><title>Click to name this association · drag to move it</title>
+      <ellipse cx="0" cy="0" rx="${rx}" ry="${ry}"/>
+      <text x="0" y="${a.attributes.length ? -ry + 21 : 4}" text-anchor="middle" class="aname">${esc(name)}</text>
+      ${a.attributes.length ? `<line x1="${-rx * 0.7}" y1="${-ry + 28}" x2="${rx * 0.7}" y2="${-ry + 28}" class="adiv"/>` : ''}
+      ${a.attributes.map((t: string, k: number) => `<text x="0" y="${-ry + 42 + k * 14}" text-anchor="middle" class="aattr">${esc(t)}</text>`).join('')}</g>`);
   }
   for (const e of mcd.entities) {
     const c = L.ent.get(e.name.toUpperCase())!;
-    const h = boxH(e), x = c.x - ENTITY_W / 2, y = c.y - h / 2;
+    const h = boxH(e), x = -ENTITY_W / 2, y = -h / 2;
+    const key = 'e:' + e.name.toUpperCase();
+    model.nodes[key] = { x: c.x, y: c.y, w: ENTITY_W, h };
     // identifiers first (key, underlined), a divider, then the other attributes
     const ids = e.attributes.filter((a: any) => a.identifier), rest = e.attributes.filter((a: any) => !a.identifier);
     let ty = y + HEAD_H + 18;
@@ -131,17 +113,17 @@ function mcdSvg(mcd: any, names: Record<string, string>): string {
     for (const a of ids) { rows.push(`<text x="${x + 10}" y="${ty}" class="attr id">🔑 <tspan class="idname">${esc(a.name.toLowerCase())}</tspan></text>`); ty += ROW_H; }
     if (ids.length && rest.length) { rows.push(`<line x1="${x + 8}" y1="${ty - 12}" x2="${x + ENTITY_W - 8}" y2="${ty - 12}" class="ediv"/>`); ty += 6; }
     for (const a of rest) { rows.push(`<text x="${x + 12}" y="${ty}" class="attr">${esc(a.name.toLowerCase())}</text>`); ty += ROW_H; }
-    boxes.push(`<g class="entity"><rect x="${x}" y="${y}" width="${ENTITY_W}" height="${h}" rx="8" class="body"/>
+    boxes.push(`<g class="node entity" data-node="${esc(key)}"><title>Drag to move</title><rect x="${x}" y="${y}" width="${ENTITY_W}" height="${h}" rx="8" class="body"/>
       <path d="M ${x} ${y + HEAD_H} V ${y + 8} Q ${x} ${y} ${x + 8} ${y} H ${x + ENTITY_W - 8} Q ${x + ENTITY_W} ${y} ${x + ENTITY_W} ${y + 8} V ${y + HEAD_H} Z" class="head"/>
-      <text x="${c.x}" y="${y + 19}" text-anchor="middle" class="ename">${esc(e.name.toUpperCase())}</text>${rows.join('')}</g>`);
+      <text x="0" y="${y + 19}" text-anchor="middle" class="ename">${esc(e.name.toUpperCase())}</text>${rows.join('')}</g>`);
   }
-  return `<svg id="mcd" viewBox="0 0 ${L.width} ${L.height}" xmlns="http://www.w3.org/2000/svg">
+  return `<svg id="mcd" viewBox="0 0 ${L.width} ${L.height}" xmlns="http://www.w3.org/2000/svg" data-model="${esc(JSON.stringify(model))}">
     <defs>
       <marker id="isa-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
         <path d="M 0 0 L 10 5 L 0 10 z" class="isa-head"/></marker>
       <filter id="lift" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-opacity="0.25"/></filter>
     </defs>
-    ${links.join('')}${isaLinks.join('')}${nodes.join('')}${boxes.join('')}${cards.join('')}</svg>`;
+    <g id="links"></g><g id="nodes">${nodes.join('')}</g><g id="boxes">${boxes.join('')}</g><g id="cards"></g></svg>`;
 }
 
 /** What each shape means, in a line above the diagram. */
@@ -220,7 +202,7 @@ export class ModelsPanel {
   private static html(kind: Kind, db: string, body: string): string {
     const nonce = Math.random().toString(36).slice(2);
     const hint = kind === 'mcd'
-      ? 'Pinch to zoom, slide or drag to move, double-click to fit. Click an association to name it (usually a verb). Minimums on the n side can\'t be read from the tables: shown as 0,n.'
+      ? 'Drag a box or an association to move it and see what\'s under it. Pinch to zoom, slide or drag the background to move, double-click to fit. Click an association to name it (usually a verb). Minimums on the n side can\'t be read from the tables: shown as 0,n.'
       : 'Relational model as on exercise sheets.';
     return `<!DOCTYPE html><html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';">
@@ -244,7 +226,8 @@ export class ModelsPanel {
   .attr.id { font-size: 11px; } .attr.id .idname { font-size: 12px; font-weight: 700; text-decoration: underline; }
   .ediv { stroke: var(--vscode-panel-border); stroke-width: 1; }
   .assoc ellipse { fill: color-mix(in srgb, var(--vscode-charts-orange, #e90) 18%, var(--vscode-editor-background)); stroke: var(--vscode-charts-orange, #e90); stroke-width: 1.8; filter: url(#lift); }
-  .assoc { cursor: pointer; } .assoc:hover ellipse { stroke-width: 3; }
+  .node { cursor: move; } .node.moving { opacity: .9; } .assoc:hover ellipse { stroke-width: 3; }
+  .entity:hover .body { stroke-width: 2.6; }
   .aname { font-weight: 700; font-size: 12px; fill: var(--vscode-foreground); }
   .adiv { stroke: var(--vscode-charts-orange, #e90); stroke-width: 1; opacity: .5; }
   .aattr { font-size: 11px; font-style: italic; fill: var(--vscode-descriptionForeground); }
@@ -270,13 +253,15 @@ export class ModelsPanel {
 </style></head><body>
 <header><span class="db">${esc(db)}</span>
   <button class="pill ${kind === 'mcd' ? 'on' : ''}" data-kind="mcd">MCD</button><button class="pill ${kind === 'mld' ? 'on' : ''}" data-kind="mld">MLD</button>
-  <span class="tools">${kind === 'mcd' ? '<button id="out">−</button><button id="fit">Fit</button><button id="in">+</button>' : '<button id="copy">Copy MLD</button>'}</span></header>
+  <span class="tools">${kind === 'mcd' ? '<button id="reset" title="Put every box back where it was">Reset layout</button><button id="out">−</button><button id="fit">Fit</button><button id="in">+</button>' : '<button id="copy">Copy MLD</button>'}</span></header>
 <p class="hint">${esc(hint)}</p>
 ${kind === 'mcd' ? `${body.startsWith('<svg') ? legend() : ''}<div class="canvas" id="canvas">${body}</div>` : body}
 <script nonce="${nonce}">
   const vscode = acquireVsCodeApi();
+  const DB = ${JSON.stringify(db)};
   document.querySelectorAll('[data-kind]').forEach(b => b.addEventListener('click', () => vscode.postMessage({ kind: b.dataset.kind })));
-  document.querySelectorAll('.assoc').forEach(g => g.addEventListener('click', () => vscode.postMessage({ rename: g.dataset.id })));
+  let justDragged = false;
+  document.querySelectorAll('.assoc').forEach(g => g.addEventListener('click', () => { if (!justDragged) vscode.postMessage({ rename: g.dataset.id }); }));
   document.getElementById('copy')?.addEventListener('click', () => vscode.postMessage({ copy: true }));
   // pan and zoom by moving the viewBox: trackpad pinch (a wheel event with ctrlKey) zooms around the
   // fingers, two-finger scroll and dragging the background move, double-click fits
@@ -301,18 +286,104 @@ ${kind === 'mcd' ? `${body.startsWith('<svg') ? legend() : ''}<div class="canvas
       if (e.ctrlKey) zoomAt(Math.exp(-e.deltaY * 0.01), e.clientX, e.clientY);
       else { const u = unit(); vb.x += e.deltaX * u; vb.y += e.deltaY * u; set(); }
     }, { passive: false });
-    let drag = null;
+    // ---- the diagram: node positions (dragged ones remembered per database), links redrawn from them
+    const model = JSON.parse(svg.dataset.model);
+    const state = vscode.getState() || {};
+    const saved = (state.moved || {})[DB] || {};
+    const pos = {};
+    for (const k in model.nodes) pos[k] = saved[k] ? { x: saved[k].x, y: saved[k].y } : { x: model.nodes[k].x, y: model.nodes[k].y };
+    const nodeEls = {};
+    svg.querySelectorAll('[data-node]').forEach(g => { nodeEls[g.dataset.node] = g; });
+    const place = k => nodeEls[k]?.setAttribute('transform', 'translate(' + pos[k].x + ' ' + pos[k].y + ')');
+    const edge = (c, w, h, to) => {
+      const dx = to.x - c.x, dy = to.y - c.y;
+      if (!dx && !dy) return c;
+      const t = Math.min(dx ? (w / 2) / Math.abs(dx) : Infinity, dy ? (h / 2) / Math.abs(dy) : Infinity);
+      return { x: c.x + dx * t, y: c.y + dy * t };
+    };
+    const linksEl = svg.getElementById('links'), cardsEl = svg.getElementById('cards');
+    const draw = () => {
+      let links = '', cards = '';
+      for (const l of model.links) {
+        const p = pos[l.a], c = pos[l.e], n = model.nodes[l.e];
+        if (!p || !c) continue;
+        if (l.isa) {
+          const tip = edge(c, n.w, n.h, p);
+          links += '<line x1="' + p.x + '" y1="' + p.y + '" x2="' + tip.x + '" y2="' + tip.y + '" class="isa-link"' + (l.arrow ? ' marker-end="url(#isa-arrow)"' : '') + '/>';
+          continue;
+        }
+        let from;
+        if (l.side) {
+          // a reflexive association bends its two legs to the two upper corners
+          from = { x: c.x + l.side * n.w / 3, y: c.y - n.h / 2 };
+          const mx = (p.x + from.x) / 2 + l.side * 30, my = (p.y + from.y) / 2;
+          links += '<path d="M ' + p.x + ' ' + p.y + ' Q ' + mx + ' ' + my + ' ' + from.x + ' ' + from.y + '" class="link"/>';
+        } else {
+          from = edge(c, n.w, n.h, p);
+          links += '<line x1="' + p.x + '" y1="' + p.y + '" x2="' + from.x + '" y2="' + from.y + '" class="link"/>';
+        }
+        if (!l.card) continue;
+        // the cardinality: a pill just outside the entity, beside the link
+        const len = Math.hypot(p.x - from.x, p.y - from.y) || 1;
+        const ux = (p.x - from.x) / len, uy = (p.y - from.y) / len;
+        const along = Math.min(26, len / 3);
+        const cx = from.x + ux * along - uy * 12, cy = from.y + uy * along + ux * 12;
+        cards += '<g class="card"><rect x="' + (cx - 16) + '" y="' + (cy - 9) + '" width="32" height="18" rx="9"/><text x="' + cx + '" y="' + (cy + 4) + '" text-anchor="middle">' + l.card.replace(/[<&]/g, '') + '</text></g>';
+      }
+      linksEl.innerHTML = links; cardsEl.innerHTML = cards;
+    };
+    Object.keys(pos).forEach(place);
+    draw();
+    const remember = () => {
+      const moved = (vscode.getState() || {}).moved || {};
+      const mine = {};
+      for (const k in pos) if (pos[k].x !== model.nodes[k].x || pos[k].y !== model.nodes[k].y) mine[k] = pos[k];
+      moved[DB] = mine;
+      vscode.setState({ ...(vscode.getState() || {}), moved });
+    };
+    document.getElementById('reset')?.addEventListener('click', () => {
+      for (const k in pos) { pos[k] = { x: model.nodes[k].x, y: model.nodes[k].y }; place(k); }
+      draw(); remember();
+    });
+
+    // a press on a node drags the node (one redraw per frame); on the background it pans
+    let drag = null, frame = 0;
     svg.addEventListener('pointerdown', e => {
-      if (e.target.closest('.assoc')) return;
-      drag = { x: e.clientX, y: e.clientY }; svg.setPointerCapture(e.pointerId); svg.classList.add('dragging');
+      const g = e.target.closest('[data-node]');
+      try { svg.setPointerCapture(e.pointerId); } catch {}
+      if (g) {
+        const k = g.dataset.node;
+        g.parentNode.appendChild(g);   // on top while it moves
+        const p = toSvg(e.clientX, e.clientY);
+        drag = { node: k, dx: p.x - pos[k].x, dy: p.y - pos[k].y, sx: e.clientX, sy: e.clientY, moved: false };
+        g.classList.add('moving');
+      } else {
+        drag = { x: e.clientX, y: e.clientY };
+        svg.classList.add('dragging');
+      }
     });
     svg.addEventListener('pointermove', e => {
       if (!drag) return;
+      if (drag.node) {
+        if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 3) return;
+        drag.moved = true;
+        const p = toSvg(e.clientX, e.clientY);
+        pos[drag.node] = { x: p.x - drag.dx, y: p.y - drag.dy };
+        place(drag.node);
+        if (!frame) frame = requestAnimationFrame(() => { frame = 0; draw(); });
+        return;
+      }
       const u = unit(); vb.x -= (e.clientX - drag.x) * u; vb.y -= (e.clientY - drag.y) * u; drag = { x: e.clientX, y: e.clientY }; set();
     });
-    const end = () => { drag = null; svg.classList.remove('dragging'); };
+    const end = () => {
+      if (drag?.node) {
+        nodeEls[drag.node]?.classList.remove('moving');
+        if (drag.moved) { justDragged = true; setTimeout(() => { justDragged = false; }, 0); draw(); remember(); }
+      }
+      drag = null; svg.classList.remove('dragging');
+    };
     svg.addEventListener('pointerup', end); svg.addEventListener('pointercancel', end);
-    svg.addEventListener('dblclick', e => { if (!e.target.closest('.assoc')) fit(); });
+    svg.addEventListener('dblclick', e => { if (!e.target.closest('[data-node]')) fit(); });
     document.getElementById('in')?.addEventListener('click', () => zoomAt(1.25, ...centre()));
     document.getElementById('out')?.addEventListener('click', () => zoomAt(1 / 1.25, ...centre()));
     document.getElementById('fit')?.addEventListener('click', fit);

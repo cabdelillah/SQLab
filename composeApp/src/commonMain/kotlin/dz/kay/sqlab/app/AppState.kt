@@ -14,6 +14,7 @@ import dz.kay.sqlab.engine.ResultCompare
 import dz.kay.sqlab.engine.RowSet
 import dz.kay.sqlab.engine.RunResult
 import dz.kay.sqlab.engine.ScriptSplitter
+import dz.kay.sqlab.engine.ObjectTypes
 import dz.kay.sqlab.engine.Session
 import dz.kay.sqlab.engine.UnitKind
 import dz.kay.sqlab.platform.Fs
@@ -99,6 +100,8 @@ data class SchemaSnapshot(
     val views: List<String> = emptyList(),
     val sequences: List<String> = emptyList(),
     val objects: List<Session.ObjectInfo> = emptyList(),
+    /** CREATE TYPE: object types, VARRAYs and nested tables. */
+    val types: List<ObjectTypes.UserType> = emptyList(),
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -611,7 +614,7 @@ class AppState(private val scope: CoroutineScope) {
         scope.launch {
             val snap = withContext(db) {
                 val s = session ?: return@withContext SchemaSnapshot()
-                try { SchemaSnapshot(s.schema(), s.views(), s.sequences(), s.objects()) } catch (_: Exception) { SchemaSnapshot() }
+                try { SchemaSnapshot(s.schema(), s.views(), s.sequences(), s.objects(), s.types.all().values.toList()) } catch (_: Exception) { SchemaSnapshot() }
             }
             schema = snap
         }

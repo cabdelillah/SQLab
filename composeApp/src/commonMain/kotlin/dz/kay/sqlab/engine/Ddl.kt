@@ -95,9 +95,10 @@ object Ddl {
     }
 
     /** Validates column types against Oracle's; returns the first problem. */
-    fun checkType(col: ColumnDef): OraException? {
+    fun checkType(col: ColumnDef, userTypes: Set<String> = emptySet()): OraException? {
         val tn = col.typeName
         if (tn.isEmpty()) return OraException(902, "invalid datatype", "Column ${col.name.uppercase()} has no data type.")
+        if (tn in userTypes) return null
         if (tn !in oracleTypes) {
             val suggestion = when (tn) {
                 "TEXT", "STRING" -> "Use VARCHAR2(n) for text (or CLOB for very long text)."

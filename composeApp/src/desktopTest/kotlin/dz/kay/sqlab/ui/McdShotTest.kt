@@ -24,7 +24,19 @@ class McdShotTest {
         ImageComposeScene(1800, 1200, density = androidx.compose.ui.unit.Density(1f)) {
             MaterialTheme(darkColorScheme()) { McdDiagram(mcd, emptyMap(), "hint", Modifier.fillMaxSize()) }
         }.use { sc ->
-            sc.render(); val img = sc.render(1_000_000_000)
+            sc.render(); sc.render(500_000_000)
+            // optional: drag the node under SQLAB_MCD_DRAG ("x,y") by 300,250 pixels, like a finger would
+            System.getenv("SQLAB_MCD_DRAG")?.split(",")?.map { it.trim().toFloat() }?.let { (x, y) ->
+                var t = 600_000_000L
+                sc.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Press, androidx.compose.ui.geometry.Offset(x, y), timeMillis = t / 1_000_000)
+                for (i in 1..20) {
+                    t += 16_000_000
+                    sc.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Move, androidx.compose.ui.geometry.Offset(x + i * 15f, y + i * 12.5f), timeMillis = t / 1_000_000)
+                    sc.render(t)
+                }
+                sc.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Release, androidx.compose.ui.geometry.Offset(x + 300f, y + 250f), timeMillis = t / 1_000_000 + 16)
+            }
+            val img = sc.render(2_000_000_000)
             File(out).writeBytes(img.encodeToData(EncodedImageFormat.PNG)!!.bytes)
         }
     }

@@ -37,6 +37,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Functions
@@ -179,6 +180,17 @@ fun SchemaScreen(app: AppState, goToEditor: () -> Unit) {
         if (schema.sequences.isNotEmpty()) {
             item { Section("Sequences") }
             items(schema.sequences, key = { "s:$it" }) { s -> SimpleRow(Icons.Filled.Functions, s.uppercase(), "sequence") { app.insertText("${s.lowercase()}.NEXTVAL") } }
+        }
+        if (schema.types.isNotEmpty()) {
+            item { Section("Types") }
+            items(schema.types, key = { "t:" + it.name }) { t ->
+                val sub = when (t.kind) {
+                    "OBJECT" -> tr("object") + " · " + t.attributes.joinToString { it.first.lowercase() }
+                    "VARRAY" -> "VARRAY(${t.limit}) OF ${t.element}"
+                    else -> "TABLE OF ${t.element}"
+                }
+                SimpleRow(Icons.Filled.Category, t.name, sub) { source = Session.ObjectInfo(t.name, "TYPE", null, "VALID", t.source) }
+            }
         }
         if (schema.objects.isNotEmpty()) {
             item { Section("Procedures, functions and triggers") }
