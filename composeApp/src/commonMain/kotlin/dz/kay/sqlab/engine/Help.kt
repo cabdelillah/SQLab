@@ -34,6 +34,8 @@ object Help {
         Entry("SQLPLUS", "EXEC procedure(args)", "EXEC augmenter(10)", "Runs one PL/SQL call.", "Exécute un appel PL/SQL."),
         Entry("SQLPLUS", "SHOW ERRORS", "SHOW ERRORS", "Compilation errors of your procedures, functions and triggers.", "Erreurs de compilation des procédures, fonctions et déclencheurs."),
         Entry("SQLPLUS", "SHOW USER · SHOW SERVEROUTPUT", "SHOW USER", "The current user (SQLAB). SHOW TABLES is MySQL: use SELECT * FROM tab;", "L'utilisateur courant (SQLAB). SHOW TABLES est du MySQL : utilisez SELECT * FROM tab;"),
+        Entry("SQLPLUS", "BREAK ON column [SKIP n] · CLEAR BREAKS", "BREAK ON table_name SKIP 1", "Shows a column's value only when it changes (sort on it with ORDER BY), with n blank lines between groups.",
+            "N'affiche la valeur d'une colonne que quand elle change (triez dessus avec ORDER BY), avec n lignes vides entre les groupes."),
         Entry("SQLPLUS", "PROMPT text", "PROMPT Question 1", "Prints a line in the output.", "Affiche une ligne dans la sortie."),
         Entry("SQLPLUS", "/", "END;\n/", "Ends a PL/SQL block, procedure, function or trigger.", "Termine un bloc PL/SQL, une procédure, une fonction ou un déclencheur."),
 

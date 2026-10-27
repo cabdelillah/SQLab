@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.7
+
+- SQL*Plus `BREAK ON column [SKIP n]` and `CLEAR BREAKS`: a column shows its value only when it changes
+  (`BREAK ON table_name SKIP 1` before a query on `user_tab_columns` lists each table once).
+
 ## 1.0.6
 
 - The data dictionary matches Oracle's: every view has Oracle's columns in Oracle's order (`SELECT * FROM user_tables`

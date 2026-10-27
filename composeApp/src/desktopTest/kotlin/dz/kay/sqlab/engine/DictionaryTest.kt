@@ -84,6 +84,15 @@ class DictionaryTest {
         assertEquals(listOf(listOf("PROCEDURE p IS")), rows("CREATE PROCEDURE p IS\nBEGIN\n  NULL;\nEND;\n/\nSELECT text FROM user_source WHERE name = 'P' AND line = 1;"))
     }
 
+    @Test fun breakOnShowsEachTableOnce() {
+        ok("BREAK ON table_name SKIP 1")
+        val g = rows("SELECT table_name, column_name FROM user_tab_columns WHERE table_name IN ('DEPT', 'EMP') ORDER BY table_name, column_id;")
+        assertEquals(listOf(listOf("DEPT", "DEPTNO"), listOf("", "DNAME"), listOf("", ""), listOf("EMP", "EMPNO"), listOf("", "ENAME")), g.take(5))
+        assertEquals("break on table_name skip 1 nodup", s.run("BREAK").log.single().text)
+        ok("CLEAR BREAKS")
+        assertEquals(listOf("DEPT", "DNAME"), rows("SELECT table_name, column_name FROM user_tab_columns WHERE table_name = 'DEPT' ORDER BY column_id;")[1])
+    }
+
     @Test fun sqlPlusAnswersAndAUsersOwnTableWins() {
         val show = s.run("SHOW TABLES")
         assertTrue(show.log.any { it.text.startsWith("SP2-0158") && it.hint.contains("user_tables") })

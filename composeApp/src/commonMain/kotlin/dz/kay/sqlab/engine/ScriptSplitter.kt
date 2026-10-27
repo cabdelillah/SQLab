@@ -22,7 +22,7 @@ data class ScriptUnit(
  * - SQL*Plus commands (SET, DESC, EXEC, PROMPT, SHOW) end at the end of their line.
  */
 object ScriptSplitter {
-    private val commandWords = setOf("HELP", "SET", "DESC", "DESCRIBE", "EXEC", "EXECUTE", "PROMPT", "SHOW", "CLEAR", "SPOOL", "CONNECT", "CONN", "REM", "REMARK")
+    private val commandWords = setOf("HELP", "BREAK", "SET", "DESC", "DESCRIBE", "EXEC", "EXECUTE", "PROMPT", "SHOW", "CLEAR", "SPOOL", "CONNECT", "CONN", "REM", "REMARK")
     private val plsqlCreates = setOf("PROCEDURE", "FUNCTION", "TRIGGER", "PACKAGE", "TYPE")
 
     private val statementStarts = setOf(

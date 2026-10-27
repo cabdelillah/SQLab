@@ -34,6 +34,8 @@ class Session(val conn: SqlConnection) : SqlContext {
     var maxGridRows = 5000
     var serverOutput = false
         private set
+    /** SQL*Plus BREAK ON: columns whose repeated values are left blank, and the blank lines after each change. */
+    private var breaks: List<Pair<String, Int>> = emptyList()
 
     private val columnCache = HashMap<String, List<String>?>()
     private val translator = SqlTranslator(this)
@@ -188,6 +190,7 @@ class Session(val conn: SqlConnection) : SqlContext {
                             var shown = if (rows.rows.size > maxGridRows) rows.rows.subList(0, maxGridRows) else rows.rows
                             // object and collection values, as SQL*Plus prints them
                             if (types.all().isNotEmpty()) shown = shown.map { r -> r.map { types.display(it) } }
+                            if (breaks.isNotEmpty()) shown = applyBreaks(rows.columns, shown)
                             grids += Grid(firstLine(u.text), u.startLine, rows.columns, shown, rows.rows.size, ms)
                             log += LogLine(LogKind.MESSAGE, rowsSelected(rows.rows.size), u.startLine)
                         } else if (outcome.message.isNotEmpty()) {
@@ -311,9 +314,54 @@ class Session(val conn: SqlConnection) : SqlContext {
                     log += LogLine(LogKind.WARNING, "SP2-0158: unknown SHOW option \"$opt\"", u.startLine, hint)
                 }
             }
-            "CLEAR", "SPOOL", "REM", "REMARK", "CONNECT", "CONN" -> {}
+            "BREAK" -> {
+                // BREAK ON col [SKIP n | SKIP PAGE] [ON col …]; BREAK alone lists them
+                if (sig.size == 1) {
+                    log += LogLine(LogKind.MESSAGE, if (breaks.isEmpty()) "SP2-0045: * no break defined"
+                        else "break on " + breaks.joinToString(" on ") { (c, n) -> c.lowercase() + (if (n > 0) " skip $n" else "") + " nodup" }, u.startLine)
+                    return
+                }
+                val out = ArrayList<Pair<String, Int>>()
+                var k = 1
+                while (k < sig.size) {
+                    if (!sig[k].isWord("ON")) { k++; continue }
+                    val col = sig.getOrNull(k + 1)?.text?.trim('"')?.uppercase() ?: break
+                    k += 2
+                    var skip = 0
+                    while (k < sig.size && !sig[k].isWord("ON")) {
+                        if (sig[k].isWord("SKIP")) skip = if (sig.getOrNull(k + 1)?.isWord("PAGE") == true) 1 else sig.getOrNull(k + 1)?.text?.toIntOrNull() ?: 1
+                        k++
+                    }
+                    out += col to skip
+                }
+                breaks = out
+            }
+            "CLEAR" -> if (sig.getOrNull(1)?.isWord("BREAKS", "BREAK", "BRE") == true) {
+                breaks = emptyList()
+                log += LogLine(LogKind.MESSAGE, "breaks cleared", u.startLine)
+            }
+            "SPOOL", "REM", "REMARK", "CONNECT", "CONN" -> {}
             else -> if (first.isOp("@")) log += LogLine(LogKind.INFO, "Scripts can't call other files here. Open the file and run it instead.", u.startLine)
         }
+    }
+
+    /**
+     * BREAK ON, as SQL*Plus prints it: a break column shows its value only when it changes (a change also
+     * shows the break columns after it), and SKIP n leaves n blank lines before each new value.
+     */
+    private fun applyBreaks(columns: List<String>, rows: List<List<Any?>>): List<List<Any?>> {
+        val at = breaks.mapNotNull { (c, skip) -> columns.indexOfFirst { it.equals(c, true) || it.substringAfterLast('.').equals(c, true) }.takeIf { it >= 0 }?.let { it to skip } }
+        if (at.isEmpty()) return rows
+        val out = ArrayList<List<Any?>>()
+        var prev: List<Any?>? = null
+        for (r in rows) {
+            // the first break column whose value changed: it and the ones after it are shown
+            val changed = if (prev == null) 0 else at.indexOfFirst { (i, _) -> r[i]?.toString() != prev!![i]?.toString() }.let { if (it < 0) at.size else it }
+            if (prev != null && changed < at.size) repeat(at.subList(changed, at.size).maxOf { it.second }) { out += List(columns.size) { "" } }
+            out += r.mapIndexed { i, v -> val b = at.indexOfFirst { it.first == i }; if (b in 0 until changed) "" else v }
+            prev = r
+        }
+        return out
     }
 
     /** A column type as SQL*Plus's DESC prints it: NUMBER(4), VARCHAR2(30), NUMBER(38) for INTEGER. */
