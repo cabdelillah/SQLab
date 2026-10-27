@@ -9,6 +9,24 @@ plugins {
     alias(libs.plugins.kotlinSerialization)
 }
 
+// the one place the version is written: Android, the desktop installers and the About text all read it
+// (iOS keeps its own in iosApp/iosApp/Info.plist: CFBundleShortVersionString and CFBundleVersion)
+val appVersion = "1.3"
+val appVersionCode = 4
+
+// APP_VERSION for the app's About section and status bar, generated so it can't drift from the build
+val generateVersion by tasks.registering {
+    val out = layout.buildDirectory.dir("generated/version")
+    val v = appVersion
+    inputs.property("version", v)
+    outputs.dir(out)
+    doLast {
+        val f = out.get().file("dz/kay/sqlab/platform/Version.kt").asFile
+        f.parentFile.mkdirs()
+        f.writeText("package dz.kay.sqlab.platform\n\n/** Generated from appVersion in composeApp/build.gradle.kts. */\nconst val APP_VERSION = \"$v\"\n")
+    }
+}
+
 kotlin {
     // expect/actual objects (Fs) are fine for this app; hide the Beta notice
     compilerOptions { freeCompilerArgs.add("-Xexpect-actual-classes") }
@@ -50,6 +68,9 @@ kotlin {
                 implementation(kotlin("test"))
             }
         }
+        commonMain {
+            kotlin.srcDir(generateVersion)
+        }
         commonMain.dependencies {
             implementation(compose.runtime)
             implementation(compose.foundation)
@@ -71,8 +92,8 @@ android {
         applicationId = "dz.kay.sqlab"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = appVersionCode
+        versionName = appVersion
     }
     packaging {
         resources {
@@ -99,7 +120,7 @@ compose.desktop {
             // each installer is built on its own OS (jpackage can't cross-build)
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "SQLab"
-            packageVersion = "1.2.0"
+            packageVersion = "$appVersion.0"
             description = "Offline Oracle SQL and PL/SQL workbench"
             vendor = "Abdelillah"
             macOS { bundleID = "dz.kay.sqlab"; iconFile.set(project.file("icons/SQLab.icns")) }

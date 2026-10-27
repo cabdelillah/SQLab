@@ -50,6 +50,3 @@ expect fun deviceLanguage(): String
 /** Phone on its side: is the camera (cutout, Dynamic Island) on the right? The tab rail goes on the other side. */
 @androidx.compose.runtime.Composable
 expect fun cameraOnRight(): Boolean
-
-/** Shown in Settings and the desktop status bar; keep it in step with versionName in build.gradle.kts. */
-const val APP_VERSION = "1.2"
