@@ -21,6 +21,9 @@ jobs:
           # has (24.04 renamed some, e.g. libasound2t64, and still provides the old names)
           - os: ubuntu-22.04
             tasks: ":composeApp:packageDeb :composeApp:packageRpm :composeApp:createDistributable"
+          # ARM Linux (Raspberry Pi, VMs on Apple Silicon Macs)
+          - os: ubuntu-22.04-arm
+            tasks: ":composeApp:packageDeb :composeApp:packageRpm :composeApp:createDistributable"
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -45,10 +48,10 @@ jobs:
           chmod +x "$image/install.sh"
           mkdir -p "$main/portable" /tmp/portable
           cp -R "$image" /tmp/portable/SQLab
-          tar -C /tmp/portable -czf "$main/portable/SQLab-linux-x86_64.tar.gz" SQLab
+          tar -C /tmp/portable -czf "$main/portable/SQLab-linux-$(uname -m).tar.gz" SQLab
       - uses: actions/upload-artifact@v4
         with:
-          name: SQLab-${{ runner.os }}
+          name: SQLab-${{ runner.os }}-${{ runner.arch }}
           path: |
             composeApp/build/compose/binaries/main/*/*
             !composeApp/build/compose/binaries/main/app/**
