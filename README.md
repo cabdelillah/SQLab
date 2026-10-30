@@ -82,5 +82,7 @@ Run it from the project folder with `./gradlew :composeApp:run` (JDK 17). Wide w
 layout: activity bar, explorer tree, editor and results, status bar.
 
 Installers: on GitHub, open **Actions → Desktop installers → Run workflow**. It builds a macOS `.dmg`,
-a Windows `.msi` and a Linux `.deb`; download them from the run's **Artifacts**. Each one is built on
-its own operating system, so they can't all be made on one computer.
+a Windows `.msi` and, for Linux, a `.deb` (Debian, Ubuntu, Mint, Pop!_OS), an `.rpm` (Fedora, openSUSE) and a
+portable `SQLab-linux-x86_64.tar.gz` for any other distro; download them from the run's **Artifacts**. Each one
+is built on its own operating system, so they can't all be made on one computer. The Linux ones are built on
+Ubuntu 22.04 so the `.deb` installs on 22.04 and newer.

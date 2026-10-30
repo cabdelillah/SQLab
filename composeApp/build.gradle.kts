@@ -118,7 +118,7 @@ compose.desktop {
         mainClass = "dz.kay.sqlab.MainKt"
         nativeDistributions {
             // each installer is built on its own OS (jpackage can't cross-build)
-            targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
+            targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb, TargetFormat.Rpm)
             packageName = "SQLab"
             packageVersion = "$appVersion.0"
             description = "Offline Oracle SQL and PL/SQL workbench"
