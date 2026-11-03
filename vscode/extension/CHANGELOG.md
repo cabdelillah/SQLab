@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.10
+
+- Views: `CREATE VIEW v (col, …) AS …` names the columns; `WITH CHECK OPTION` (ORA-01402) and `WITH READ ONLY`
+  (ORA-42399).
+- INSERT / UPDATE / DELETE through a view on one table change the table underneath, and its triggers fire.
+  GROUP BY, DISTINCT and aggregates give ORA-01732, joins ORA-01779, computed columns ORA-01733.
+
 ## 1.0.9
 
 - MCD: only the ⓘ button hides or shows the hint and the legend; clicks on the diagram and the text are left alone.
