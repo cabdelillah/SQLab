@@ -42,6 +42,10 @@ The goal: code written for an Oracle exam runs and behaves like Oracle wherever 
 - `CREATE USER`, `GRANT`, `REVOKE`, roles: checked and answered like Oracle ("Grant succeeded."), but
   SQLab has a single user, so privileges are not enforced (an info line says so).
 - Sequences: `CREATE SEQUENCE`, `seq.NEXTVAL`, `seq.CURRVAL`.
+- Views: `CREATE [OR REPLACE] [FORCE] VIEW v [(col, …)] AS … [WITH CHECK OPTION | WITH READ ONLY]`.
+  INSERT / UPDATE / DELETE through a view on one table are rewritten onto that table, so its triggers fire
+  (`ViewDml.kt`); CHECK OPTION gives ORA-01402, READ ONLY ORA-42399, and GROUP BY / DISTINCT / aggregates
+  ORA-01732, joins ORA-01779, computed columns ORA-01733. Join views are read-only in SQLab.
 - `ALTER TABLE … ADD CONSTRAINT / DROP CONSTRAINT / MODIFY` (SQLite cannot; SQLab rebuilds the table).
 - Dictionary views: `USER_TABLES`, `USER_TAB_COLUMNS`, `USER_OBJECTS`.
 - Errors are reported with the Oracle code you would see (`ORA-00942`, `ORA-00001`, `ORA-02291`…).

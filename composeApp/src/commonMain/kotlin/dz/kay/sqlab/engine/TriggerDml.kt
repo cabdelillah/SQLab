@@ -18,6 +18,7 @@ class TriggerDml(private val s: Session) {
             else -> if (sig.getOrNull(1)?.isWord("FROM") == true) 2 else 1
         }
         val table = sig.getOrNull(tableIdx)?.text?.trim('"') ?: throw OraException(903, "invalid table name")
+        ViewDml(s).let { v -> if (v.isView(table)) return v.run(sig, kind, tableIdx, table) { run(it, binds) } }
         s.plsql.checkMutating(table)
         val triggers = s.plsql.triggersFor(table).filter { kind in it.events }
         if (triggers.isEmpty()) {

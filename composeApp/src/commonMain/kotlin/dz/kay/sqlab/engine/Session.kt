@@ -576,10 +576,18 @@ class Session(val conn: SqlConnection) : SqlContext {
                 SqlOutcome(message = "Table ${info.name.uppercase()} created.")
             }
             "VIEW" -> {
-                val name = sig[i + 1].text
+                val def = ViewDml.parse(sig) ?: throw OraException(905, "missing keyword", "Write CREATE VIEW name AS SELECT …")
+                val name = def.name
                 if (orReplace) conn.execute("DROP VIEW IF EXISTS ${quoteIdent(name)}")
-                val asIdx = sig.indexOfFirst { it.isWord("AS") }
-                conn.execute("CREATE VIEW ${quoteIdent(name)} AS " + translator.translate(sig.subList(asIdx + 1, sig.size)))
+                val query = translator.translate(def.query)
+                // SQLite checks the column list only when the view is read; Oracle refuses the CREATE
+                def.columns?.let { names ->
+                    val n = try { conn.query("SELECT * FROM ($query) LIMIT 0").columns.size } catch (_: Exception) { names.size }
+                    if (n != names.size) throw OraException(1730, "invalid number of column names specified",
+                        "The view's column list names ${names.size} columns, but its SELECT returns $n.")
+                }
+                val cols = def.columns?.joinToString(", ", " (", ")") { quoteIdent(it) } ?: ""
+                conn.execute("CREATE VIEW ${quoteIdent(name)}$cols AS $query")
                 conn.execute("INSERT OR REPLACE INTO sqlab_view_src (name, source) VALUES (?, ?)", listOf(name.trim('"'), Ddl.join(sig)))
                 invalidateSchema()
                 SqlOutcome(message = "View ${name.uppercase()} created.")

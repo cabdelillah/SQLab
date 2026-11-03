@@ -37,6 +37,13 @@ object OracleErrors {
         val m = message.removePrefix("Error: ").trim()
         fun after(prefix: String) = m.substringAfter(prefix).trim()
         return when {
+            // raised by SQLab's own triggers (a view's WITH CHECK OPTION)
+            m.contains("ORA-01402") ->
+                OraException(1402, "view WITH CHECK OPTION where-clause violation",
+                    "The view was created WITH CHECK OPTION, and this row wouldn't be visible through it. Use values that match the view's WHERE.")
+            m.startsWith("expected") && m.contains("columns for") ->
+                OraException(1730, "invalid number of column names specified",
+                    "The view's column list must name as many columns as its SELECT returns.")
             m.startsWith("no such table") || m.startsWith("no such view") ->
                 OraException(942, "table or view does not exist",
                     "The table \"${after(":").uppercase()}\" doesn't exist. Check the name, or create it first.")
