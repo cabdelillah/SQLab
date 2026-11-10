@@ -11,8 +11,8 @@ plugins {
 
 // the one place the version is written: Android, the desktop installers and the About text all read it
 // (iOS keeps its own in iosApp/iosApp/Info.plist: CFBundleShortVersionString and CFBundleVersion)
-val appVersion = "1.4"
-val appVersionCode = 5
+val appVersion = "1.5"
+val appVersionCode = 6
 
 // APP_VERSION for the app's About section and status bar, generated so it can't drift from the build
 val generateVersion by tasks.registering {

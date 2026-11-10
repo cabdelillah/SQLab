@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.11
+
+- Stricter, like Oracle: `INTEGER(3)`, empty or field-list parentheses in a type, stray commas, and nested-table
+  columns without `NESTED TABLE … STORE AS` (ORA-22913) are refused.
+- Object types: `REF`, `DEREF`, `VALUE`, `IS DANGLING`, `CREATE TYPE t;`, subtypes (`UNDER`, `NOT FINAL`, `TREAT`,
+  `IS OF`), methods with `CREATE TYPE BODY`, and `INSERT INTO TABLE (subquery)`.
+- `CONNECT BY` hierarchies, `REGEXP_LIKE` / `SUBSTR` / `REPLACE` / `INSTR` / `COUNT`, Explain for UNION / INTERSECT / MINUS.
+- PL/SQL: `TYPE … IS RECORD`, collections (`TABLE OF`, `VARRAY`, `INDEX BY`), `BULK COLLECT`, `FORALL`, object
+  variables, packages.
+
 ## 1.0.10
 
 - Views: `CREATE VIEW v (col, …) AS …` names the columns; `WITH CHECK OPTION` (ORA-01402) and `WITH READ ONLY`
