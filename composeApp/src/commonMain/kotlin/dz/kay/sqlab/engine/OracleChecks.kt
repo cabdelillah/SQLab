@@ -121,6 +121,12 @@ class OracleChecks(
             for (c in info.columns) {
                 Ddl.checkType(c, userTypes())?.let { e -> err(c.allTokens.first(), e) }
             }
+            // a comma with no column after it: SQLite would let it pass
+            sig.getOrNull(info.closeIdx - 1)?.takeIf { info.closeIdx > 0 && it.isOp(",") }?.let { comma ->
+                err(comma, OraException(904, ": invalid identifier",
+                    Lang.m("There's a comma with no column after it. Remove the comma before the closing parenthesis.",
+                        "Il y a une virgule sans colonne après elle. Supprimez la virgule avant la parenthèse fermante.")))
+            }
         }
 
         checkSelects(sig, out)

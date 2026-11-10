@@ -33,6 +33,8 @@ data class Between(val e: Expr, val lo: Expr, val hi: Expr, val not: Boolean, ov
 data class InList(val e: Expr, val list: List<Expr>, val not: Boolean, override val line: Int) : Expr()
 data class LikeExpr(val e: Expr, val pattern: Expr, val escape: Expr?, val not: Boolean, override val line: Int) : Expr()
 data class CaseExpr(val subject: Expr?, val whens: List<Pair<Expr, Expr>>, val elseExpr: Expr?, override val line: Int) : Expr()
+/** What follows a call: v(i).field, f(x).attribute, v(i).method(args). [args] is null for a field. */
+data class Member(val base: Expr, val name: String, val args: List<Arg>?, override val line: Int) : Expr()
 /** cursor%FOUND, SQL%ROWCOUNT… */
 data class AttrExpr(val target: String, val attr: String, override val line: Int) : Expr()
 
@@ -56,10 +58,17 @@ data class ReturnStmt(val value: Expr?, override val line: Int) : Stmt()
 data class RaiseStmt(val name: String?, override val line: Int) : Stmt()
 data class CallStmt(val call: CallExpr, override val line: Int) : Stmt()
 data class OpenStmt(val cursor: String, val args: List<Arg>, val forSql: List<Tok>?, override val line: Int) : Stmt()
-data class FetchStmt(val cursor: String, val targets: List<NameRef>, override val line: Int) : Stmt()
+/** [bulk]: FETCH c BULK COLLECT INTO collections [LIMIT n]. */
+data class FetchStmt(val cursor: String, val targets: List<NameRef>, override val line: Int, val bulk: Boolean = false, val limit: Expr? = null) : Stmt()
 data class CloseStmt(val cursor: String, override val line: Int) : Stmt()
 /** SQL inside PL/SQL. [into] holds SELECT … INTO targets. */
-data class SqlStmt(val toks: List<Tok>, val into: List<NameRef>?, override val line: Int) : Stmt()
+data class SqlStmt(val toks: List<Tok>, val into: List<NameRef>?, override val line: Int, val bulk: Boolean = false) : Stmt()
+/** v(i) := x;  v(i).field := x; */
+data class IndexAssignStmt(val target: NameRef, val index: Expr, val path: List<String>, val value: Expr, override val line: Int) : Stmt()
+/** v(i).method(args); */
+data class MemberCallStmt(val call: Member, override val line: Int) : Stmt()
+/** FORALL i IN lo .. hi dml; */
+data class ForAllStmt(val variable: String, val lo: Expr, val hi: Expr, val sql: List<Tok>, override val line: Int) : Stmt()
 data class ExecImmediateStmt(val sql: Expr, val into: List<NameRef>?, val using: List<Expr>, override val line: Int) : Stmt()
 data class BlockStmt(val block: Block, override val line: Int) : Stmt()
 
@@ -75,6 +84,16 @@ data class Param(val name: String, val mode: String, val type: TypeRef, val defa
 data class CursorDecl(override val name: String, val params: List<Param>, val sql: List<Tok>, override val line: Int) : Decl()
 data class ExceptionDecl(override val name: String, override val line: Int) : Decl()
 data class ExceptionInit(override val name: String, val code: Int, override val line: Int) : Decl()
+/** TYPE name IS RECORD (…) | TABLE OF … | VARRAY(n) OF …, or SUBTYPE name IS …. */
+sealed class TypeDef
+data class RecordField(val name: String, val type: TypeRef, val default: Expr?)
+data class RecordDef(val fields: List<RecordField>) : TypeDef()
+/** [kind] is TABLE (nested table), VARRAY, or ASSOC (TABLE OF … INDEX BY …). */
+data class CollectionDef(val kind: String, val element: TypeRef, val limit: Int?, val stringKeys: Boolean) : TypeDef()
+data class AliasDef(val type: TypeRef) : TypeDef()
+data class TypeDecl(override val name: String, val def: TypeDef, override val line: Int) : Decl()
+/** A subprogram announced without its code: in a package specification, or a forward declaration. */
+data class SubprogramSpec(override val name: String, val isFunction: Boolean, override val line: Int) : Decl()
 data class SubprogramDecl(val sub: Subprogram, override val line: Int) : Decl() { override val name get() = sub.name }
 
 data class Handler(val names: List<String>, val body: List<Stmt>, val line: Int)
@@ -105,6 +124,11 @@ data class TriggerHeader(
 sealed class PlsqlUnit
 data class AnonymousUnit(val block: Block) : PlsqlUnit()
 data class CreateSubprogramUnit(val sub: Subprogram, val orReplace: Boolean) : PlsqlUnit()
+/** One method of CREATE TYPE BODY. */
+data class MethodDef(val sub: Subprogram, val static: Boolean)
+data class CreateTypeBodyUnit(val type: String, val methods: List<MethodDef>, val orReplace: Boolean) : PlsqlUnit()
+/** CREATE PACKAGE name (the specification) or CREATE PACKAGE BODY name; [init] is the body's BEGIN … END part. */
+data class CreatePackageUnit(val name: String, val body: Boolean, val decls: List<Decl>, val init: Block?, val orReplace: Boolean) : PlsqlUnit()
 data class CreateTriggerUnit(val header: TriggerHeader, val block: Block, val orReplace: Boolean) : PlsqlUnit()
 
 /** A trigger ready to fire. */

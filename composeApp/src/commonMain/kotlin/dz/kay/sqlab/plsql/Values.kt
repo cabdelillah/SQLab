@@ -1,5 +1,6 @@
 package dz.kay.sqlab.plsql
 
+import dz.kay.sqlab.engine.MiniJson
 import dz.kay.sqlab.engine.OraDate
 import dz.kay.sqlab.engine.OraException
 import dz.kay.sqlab.engine.OraValues
@@ -19,6 +20,8 @@ data class PlType(
     val precision: Int? = null,
     val scale: Int? = null,
     val fields: List<String>? = null,
+    /** For a type declared in the block or in a package (TYPE … IS RECORD / TABLE OF …): its definition. */
+    val def: TypeDef? = null,
 ) {
     override fun toString() = name + when {
         len != null -> "($len)"
@@ -60,9 +63,25 @@ data class PlType(
 }
 
 /** A record (%ROWTYPE, cursor row, :NEW/:OLD). Fields are uppercase. */
-class PlRecord(val fields: MutableMap<String, Any?>, val readOnlyReason: String? = null) {
-    fun copy() = PlRecord(LinkedHashMap(fields))
+class PlRecord(val fields: MutableMap<String, Any?>, val readOnlyReason: String? = null, val typeName: String? = null) {
+    /** An object of a type made with CREATE TYPE (its [typeName]); otherwise a plain record. */
+    val isObject get() = typeName != null
+    fun copy() = PlRecord(LinkedHashMap(fields), null, typeName)
     override fun toString() = fields.toString()
+}
+
+/**
+ * A collection: a VARRAY, a nested table, or an associative array (INDEX BY). Keys are Long (1, 2, 3…)
+ * or String for INDEX BY VARCHAR2. [typeName] is the CREATE TYPE it comes from, when it has one.
+ */
+class PlCollection(val typeName: String?, val assoc: Boolean = false, val limit: Int? = null, val stringKeys: Boolean = false) {
+    val items = LinkedHashMap<Any, Any?>()
+    fun keys(): List<Any> = items.keys.sortedWith { a, b -> if (a is Long && b is Long) a.compareTo(b) else a.toString().compareTo(b.toString()) }
+    fun append(v: Any?) { items[(items.keys.filterIsInstance<Long>().maxOrNull() ?: 0L) + 1] = v }
+    fun copy() = PlCollection(typeName, assoc, limit, stringKeys).also { it.items.putAll(items) }
+    /** The highest index in use (0 when empty): where EXTEND adds, and what COUNT is until elements are deleted. */
+    fun last(): Long = items.keys.filterIsInstance<Long>().maxOrNull() ?: 0L
+    override fun toString() = items.values.toString()
 }
 
 /** Value helpers with Oracle semantics. */
@@ -74,7 +93,28 @@ object PlValues {
         is Long -> v.toDouble()
         is Int -> v.toDouble()
         is Float -> v.toDouble()
-        is String -> if (v.isEmpty()) null else v
+        // an object or a collection, stored as tagged JSON (see ObjectTypes)
+        is String -> if (v.isEmpty()) null else if (v.startsWith("{\"_t\":")) (try { fromJson(MiniJson.parse(v)) } catch (_: Exception) { v }) else v
+        else -> v
+    }
+
+    private fun fromJson(x: Any?): Any? = when (x) {
+        is Map<*, *> -> when {
+            // a REF stays as it is stored: it is only passed around
+            "_ref" in x -> MiniJson.write(x)
+            "v" in x && x.size == 2 -> PlCollection(x["_t"]?.toString()).also { c -> (x["v"] as? List<*>)?.forEach { c.append(fromJson(it)) } }
+            else -> PlRecord(LinkedHashMap<String, Any?>().also { m -> x.forEach { (k, value) -> if (k != "_t") m[k.toString()] = fromJson(value) } }, null, x["_t"]?.toString())
+        }
+        is List<*> -> x.map { fromJson(it) }
+        else -> x
+    }
+
+    private fun toJson(v: Any?): Any? = when (v) {
+        is PlRecord -> LinkedHashMap<String, Any?>().also { m -> m["_t"] = v.typeName ?: ""; v.fields.forEach { (k, x) -> m[k] = toJson(x) } }
+        is PlCollection -> LinkedHashMap<String, Any?>().also { m -> m["_t"] = v.typeName ?: ""; m["v"] = v.keys().map { toJson(v.items[it]) } }
+        is OraDate -> v.iso()
+        is Boolean -> if (v) 1.0 else 0.0
+        is String -> if (v.startsWith("{\"_ref\":")) (try { MiniJson.parse(v) } catch (_: Exception) { v }) else v
         else -> v
     }
 
@@ -82,7 +122,10 @@ object PlValues {
         is Double -> if (v == floor(v) && abs(v) < 9.0e15) v.toLong() else v
         is OraDate -> v.iso()
         is Boolean -> if (v) 1L else 0L
-        is PlRecord -> throw OraException(382, "expression is of wrong type", "A whole record can't be used as a single value.", prefix = "PLS")
+        is PlCollection -> if (v.typeName == null) throw OraException(382, "expression is of wrong type",
+            "A collection type declared inside the block can't be used in SQL. Create it with CREATE TYPE, or use one element.", prefix = "PLS")
+            else MiniJson.write(toJson(v))
+        is PlRecord -> if (v.isObject) MiniJson.write(toJson(v)) else throw OraException(382, "expression is of wrong type", "A whole record can't be used as a single value.", prefix = "PLS")
         else -> v
     }
 
@@ -93,7 +136,10 @@ object PlValues {
         is OraDate -> OraValues.formatDate(v, defaultDateFormat)
         is Boolean -> throw OraException(306, "wrong number or types of arguments in call to '||'",
             "A BOOLEAN can't be turned into text. Use CASE WHEN b THEN 'TRUE' ELSE 'FALSE' END.", prefix = "PLS")
-        is PlRecord -> throw OraException(306, "wrong number or types of arguments", "A record can't be used as text; use one of its fields.", prefix = "PLS")
+        is PlRecord -> throw OraException(306, "wrong number or types of arguments in call to '||'",
+            if (v.isObject) "An object can't be printed as a whole. Print its attributes: v.nom, v.ville…" else "A record can't be used as text; use one of its fields.", prefix = "PLS")
+        is PlCollection -> throw OraException(306, "wrong number or types of arguments in call to '||'",
+            "A collection can't be printed as a whole. Loop over it: FOR i IN 1 .. v.COUNT LOOP … v(i) … END LOOP;", prefix = "PLS")
         else -> v.toString()
     }
 
@@ -138,7 +184,8 @@ object PlValues {
     fun coerce(v: Any?, type: PlType, name: String): Any? {
         if (v == null) return null
         return when (type.kind) {
-            Kind.ANY -> if (v is Long) v.toDouble() else v
+            // a collection or an object is copied when assigned, not shared
+            Kind.ANY -> when (v) { is Long -> v.toDouble(); is PlCollection -> v.copy(); is PlRecord -> if (v.isObject) v.copy() else v; else -> v }
             Kind.NUMBER -> {
                 var d = toNumber(v)!!
                 if (type.scale != null) d = roundTo(d, type.scale)

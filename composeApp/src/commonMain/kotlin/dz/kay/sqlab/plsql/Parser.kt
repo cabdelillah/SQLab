@@ -68,8 +68,8 @@ class Parser(src: String) {
                     CreateSubprogramUnit(sub, orReplace)
                 }
                 atWord("TRIGGER") -> parseTrigger(orReplace)
-                atWord("PACKAGE") -> throw OraException(0, "Packages aren't supported by the PL/SQL simulator yet",
-                    "Write standalone procedures and functions instead.", line)
+                atWord("TYPE") -> parseTypeBody(orReplace)
+                atWord("PACKAGE") -> parsePackage(orReplace)
                 else -> throw err(cur?.text ?: "end of input", "PROCEDURE FUNCTION TRIGGER")
             }
         }
@@ -81,6 +81,58 @@ class Parser(src: String) {
     private fun endOfUnit() {
         optSemi()
         if (cur != null) throw err(cur!!.text, "end of block (did you forget a '/' line between two blocks?)")
+    }
+
+    /** CREATE PACKAGE [BODY] name IS declarations [BEGIN …] END [name]; */
+    private fun parsePackage(orReplace: Boolean): PlsqlUnit {
+        val l = line
+        expectWord("PACKAGE")
+        val body = atWord("BODY")
+        if (body) next()
+        var name = ident()
+        if (atOp(".")) { next(); name = ident() }
+        while (atWord("AUTHID", "CURRENT_USER", "DEFINER")) next()
+        expectWord("IS", "AS")
+        val decls = ArrayList<Decl>()
+        while (!atWord("END", "BEGIN")) {
+            if (cur == null) throw err("end of input", "END")
+            decls += parseDecl()
+        }
+        var init: Block? = null
+        if (atWord("BEGIN")) {
+            if (!body) throw err("BEGIN", "END")
+            init = parseBody(null, emptyList(), l)
+        } else {
+            expectWord("END")
+            if (cur?.type == TokType.WORD) next()
+        }
+        endOfUnit()
+        return CreatePackageUnit(name, body, decls, init, orReplace)
+    }
+
+    /** CREATE TYPE BODY name AS MEMBER FUNCTION … END; MEMBER PROCEDURE … END; END; */
+    private fun parseTypeBody(orReplace: Boolean): PlsqlUnit {
+        expectWord("TYPE"); expectWord("BODY")
+        var name = ident()
+        if (atOp(".")) { next(); name = ident() }
+        expectWord("IS", "AS")
+        val methods = ArrayList<MethodDef>()
+        while (!atWord("END")) {
+            if (cur == null) throw err("end of input", "MEMBER STATIC END")
+            var static = false
+            while (atWord("MEMBER", "STATIC", "MAP", "ORDER", "OVERRIDING", "FINAL", "INSTANTIABLE", "NOT", "CONSTRUCTOR")) {
+                if (atWord("CONSTRUCTOR")) throw OraException(0, "Constructors written by hand aren't run in SQLab yet",
+                    "Use the default constructor, which takes one value per attribute: ${name.lowercase()}(…).", line)
+                if (atWord("STATIC")) static = true
+                next()
+            }
+            if (!atWord("FUNCTION", "PROCEDURE")) throw err(cur?.text ?: "end of input", "MEMBER STATIC FUNCTION PROCEDURE END")
+            methods += MethodDef(parseSubprogram(standalone = false), static)
+        }
+        expectWord("END")
+        if (cur?.type == TokType.WORD) next()
+        endOfUnit()
+        return CreateTypeBodyUnit(name, methods, orReplace)
     }
 
     private fun parseTrigger(orReplace: Boolean): PlsqlUnit {
@@ -121,6 +173,20 @@ class Parser(src: String) {
         val block = parseBlock(null)
         endOfUnit()
         return CreateTriggerUnit(TriggerHeader(name, timing, events, ofCols, table, forEachRow, whenCond), block, orReplace)
+    }
+
+    /** A subprogram with its code, or only announced (PROCEDURE p(x NUMBER);): then a SubprogramSpec. */
+    private fun parseSubprogramOrSpec(): Decl {
+        val l = line
+        val save = p
+        val kind = expectWord("PROCEDURE", "FUNCTION").upper
+        val name = ident()
+        if (atOp("(")) parseParams()
+        if (kind == "FUNCTION") { expectWord("RETURN"); parseType(allowSize = false) }
+        while (atWord("DETERMINISTIC", "PIPELINED", "RESULT_CACHE")) next()
+        if (atOp(";")) { next(); return SubprogramSpec(name, kind == "FUNCTION", l) }
+        p = save
+        return SubprogramDecl(parseSubprogram(standalone = false), l)
     }
 
     fun parseSubprogram(standalone: Boolean): Subprogram {
@@ -172,6 +238,9 @@ class Parser(src: String) {
         }
         p = save
         var base = ident()
+        // package.type, or REF type (a REF is only passed around)
+        while (atOp(".")) { next(); base += "." + ident() }
+        if (base == "REF" && cur?.type == TokType.WORD) base = "REF " + ident()
         if (base == "DOUBLE" && atWord("PRECISION")) { next(); base = "DOUBLE PRECISION" }
         if (base == "LONG" && atWord("RAW")) { next(); base = "LONG RAW" }
         if (base == "TIMESTAMP" && atWord("WITH")) { while (atWord("WITH", "LOCAL", "TIME", "ZONE")) next() }
@@ -259,10 +328,7 @@ class Parser(src: String) {
                 val sql = collectSql()
                 return CursorDecl(name, params, sql, l)
             }
-            atWord("PROCEDURE", "FUNCTION") -> {
-                val sub = parseSubprogram(standalone = false)
-                return SubprogramDecl(sub, l)
-            }
+            atWord("PROCEDURE", "FUNCTION") -> return parseSubprogramOrSpec()
             atWord("PRAGMA") -> {
                 next()
                 expectWord("EXCEPTION_INIT")
@@ -276,9 +342,64 @@ class Parser(src: String) {
                 expectOp(";")
                 return ExceptionInit(name, if (neg) -num else num, l)
             }
-            atWord("TYPE", "SUBTYPE") -> throw OraException(0,
-                "TYPE declarations (records, tables) aren't supported by the simulator yet",
-                "Use %ROWTYPE for records, or separate variables.", l)
+            atWord("SUBTYPE") -> {
+                next()
+                val name = ident()
+                expectWord("IS")
+                val type = parseType(allowSize = false)
+                if (atWord("RANGE")) { next(); parseExpr(); expectOp(".."); parseExpr() }
+                if (atWord("NOT")) { next(); expectWord("NULL") }
+                expectOp(";")
+                return TypeDecl(name, AliasDef(type), l)
+            }
+            atWord("TYPE") -> {
+                next()
+                val name = ident()
+                expectWord("IS")
+                val def: TypeDef = when {
+                    atWord("RECORD") -> {
+                        next(); expectOp("(")
+                        val fields = ArrayList<RecordField>()
+                        while (true) {
+                            val f = ident()
+                            val ft = parseType()
+                            if (atWord("NOT")) { next(); expectWord("NULL") }
+                            var def: Expr? = null
+                            if (atOp(":=") || atWord("DEFAULT")) { next(); def = parseExpr() }
+                            fields += RecordField(f, ft, def)
+                            if (atOp(",")) { next(); continue }
+                            break
+                        }
+                        expectOp(")")
+                        RecordDef(fields)
+                    }
+                    atWord("TABLE") -> {
+                        next(); expectWord("OF")
+                        val elem = parseType(allowSize = false)
+                        if (atWord("NOT")) { next(); expectWord("NULL") }
+                        if (atWord("INDEX")) {
+                            next(); expectWord("BY")
+                            val key = parseType(allowSize = false)
+                            val text = key is TypeRef.Named && key.base in setOf("VARCHAR2", "VARCHAR", "STRING", "LONG")
+                            CollectionDef("ASSOC", elem, null, text)
+                        } else CollectionDef("TABLE", elem, null, false)
+                    }
+                    atWord("VARRAY", "VARYING") -> {
+                        if (next().isWord("VARYING")) expectWord("ARRAY")
+                        expectOp("(")
+                        val n = next().text.toDoubleOrNull()?.toInt() ?: throw err(peek(-1)?.text ?: "", "a size")
+                        expectOp(")"); expectWord("OF")
+                        val elem = parseType(allowSize = false)
+                        if (atWord("NOT")) { next(); expectWord("NULL") }
+                        CollectionDef("VARRAY", elem, n, false)
+                    }
+                    atWord("REF") -> throw OraException(0, "REF CURSOR types aren't run in SQLab yet",
+                        "Declare the cursor itself (CURSOR c IS SELECT …;), or use a FOR … IN (SELECT …) loop.", l)
+                    else -> throw err(cur?.text ?: "end of input", "RECORD TABLE VARRAY")
+                }
+                expectOp(";")
+                return TypeDecl(name, def, l)
+            }
         }
         val name = ident()
         if (atWord("EXCEPTION")) { next(); expectOp(";"); return ExceptionDecl(name, l) }
@@ -368,13 +489,16 @@ class Parser(src: String) {
             "FETCH" -> {
                 next()
                 val name = ident()
-                if (atWord("BULK")) throw OraException(0, "BULK COLLECT isn't supported by the simulator", "Fetch one row at a time in a loop.", l)
+                val bulk = atWord("BULK")
+                if (bulk) { next(); expectWord("COLLECT") }
                 expectWord("INTO")
                 val targets = ArrayList<NameRef>()
                 targets += parseTargetName()
                 while (atOp(",")) { next(); targets += parseTargetName() }
+                var limit: Expr? = null
+                if (bulk && atWord("LIMIT")) { next(); limit = parseExpr() }
                 expectOp(";")
-                FetchStmt(name, targets, l)
+                FetchStmt(name, targets, l, bulk, limit)
             }
             "CLOSE" -> { next(); val n = ident(); expectOp(";"); CloseStmt(n, l) }
             "BEGIN", "DECLARE" -> BlockStmt(parseBlock(label), l)
@@ -394,6 +518,15 @@ class Parser(src: String) {
                 if (atWord("USING")) { next(); if (atWord("IN")) next(); using += parseExpr(); while (atOp(",")) { next(); if (atWord("IN")) next(); using += parseExpr() } }
                 expectOp(";")
                 ExecImmediateStmt(sql, into, using, l)
+            }
+            "FORALL" -> {
+                next()
+                val v = ident()
+                expectWord("IN")
+                val lo = parseExpr(); expectOp(".."); val hi = parseExpr()
+                if (atWord("SAVE")) { next(); expectWord("EXCEPTIONS") }
+                if (!atWord("INSERT", "UPDATE", "DELETE", "MERGE")) throw err(cur?.text ?: "end of input", "INSERT UPDATE DELETE")
+                ForAllStmt(v, lo, hi, collectSql(), l)
             }
             "GOTO" -> throw OraException(0, "GOTO isn't supported by the simulator", "Use loops with EXIT instead.", l)
             "ELSE" -> if (peek(1)?.isWord("IF") == true)
@@ -435,6 +568,24 @@ class Parser(src: String) {
         if (atOp("=")) throw OraException(103, "Encountered the symbol \"=\" when expecting one of the following: := . ( @ % ;",
             "Assignment in PL/SQL is := (colon equals). A single = only compares.", line, "PLS")
         val args = if (atOp("(")) parseArgs() else emptyList()
+        // v(i) := x;   v(i).field := x;   v(i).method(…);
+        if (atOp(":=") || atOp(".")) {
+            val path = ArrayList<String>()
+            var call: List<Arg>? = null
+            while (atOp(".")) { next(); path += ident(); if (atOp("(")) { call = parseArgs(); break } }
+            if (atOp(":=") && call == null) {
+                if (args.size != 1) throw err(":=", "; (an element is written v(i), with one index)")
+                next()
+                val v = parseExpr()
+                expectOp(";")
+                return IndexAssignStmt(target, args[0].expr, path, v, l)
+            }
+            if (!atOp(";")) throw err(cur?.text ?: "end of input", ":= . ( ;")
+            next()
+            var base: Expr = CallExpr(target.parts, args, l)
+            for (f in path.dropLast(1)) base = Member(base, f, null, l)
+            return MemberCallStmt(Member(base, path.last(), call ?: emptyList(), l), l)
+        }
         if (!atOp(";")) throw err(cur?.text ?: "end of input", ":= . ( @ % ;")
         next()
         return CallStmt(CallExpr(target.parts, args, l), l)
@@ -543,8 +694,9 @@ class Parser(src: String) {
             if (tk.isOp("(")) depth++
             if (tk.isOp(")")) depth--
             if (depth == 0 && tk.isWord("INTO")) { intoIdx = i; break }
-            if (depth == 0 && tk.isWord("BULK")) throw OraException(0, "BULK COLLECT isn't supported by the simulator", "Use a cursor FOR loop instead.", l)
         }
+        // SELECT … BULK COLLECT INTO collections
+        val bulk = intoIdx >= 2 && toks[intoIdx - 1].isWord("COLLECT") && toks[intoIdx - 2].isWord("BULK")
         if (intoIdx < 0) throw OraException(428, "an INTO clause is expected in this SELECT statement",
             "In PL/SQL, a SELECT must put its result somewhere: SELECT col INTO variable FROM …, or use a cursor.", l, "PLS")
         var j = intoIdx + 1
@@ -559,8 +711,8 @@ class Parser(src: String) {
             while (j + 1 < toks.size && toks[j].isOp(".")) { parts += toks[j + 1].upper; j += 2 }
             targets += NameRef(parts, bind, tk.line)
         }
-        val sql = toks.subList(0, intoIdx) + toks.subList(j, toks.size)
-        return SqlStmt(sql, targets, l)
+        val sql = toks.subList(0, if (bulk) intoIdx - 2 else intoIdx) + toks.subList(j, toks.size)
+        return SqlStmt(sql, targets, l, bulk)
     }
 
     // ---------------------------------------------------------------- expressions
@@ -711,7 +863,14 @@ class Parser(src: String) {
         }
         if (atOp("(")) {
             val args = parseArgs()
-            return CallExpr(parts, args, l)
+            var e: Expr = CallExpr(parts, args, l)
+            // v(i).field, f(x).attribute, v(i).method(…)
+            while (atOp(".") && peek(1)?.type == TokType.WORD) {
+                next()
+                val name = ident()
+                e = Member(e, name, if (atOp("(")) parseArgs() else null, l)
+            }
+            return e
         }
         return NameRef(parts, false, l)
     }

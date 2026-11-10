@@ -115,6 +115,9 @@ object ScriptSplitter {
                     var afterEnd = false
                     var pendingSubs = 0   // nested PROCEDURE/FUNCTION bodies declared before the main BEGIN
                     var headerSkipped = !toks[i].isWord("CREATE")
+                    // a type body or a package holds several subprograms and closes with an END of its own
+                    val container = isContainer(toks, i)
+                    if (container) headerSkipped = true
                     endIdx = toks.size
                     next = toks.size
                     while (j < toks.size) {
@@ -132,6 +135,14 @@ object ScriptSplitter {
                                 val nxt = nextSig(toks, j)
                                 if (nxt == null || !nxt.isWord("IF", "LOOP")) depth--
                                 afterEnd = true
+                                // the END that closes the type body or the package: the unit stops at its ';'
+                                if (container && depth < 0) {
+                                    var e = j + 1
+                                    while (e < toks.size && !toks[e].isOp(";") && !isSlashLine(toks, e)) e++
+                                    endIdx = minOf(e + 1, toks.size); next = endIdx
+                                    if (e < toks.size && isSlashLine(toks, e)) { endIdx = e; next = e + 1 }
+                                    break
+                                }
                             }
                             if (t.isOp(";") && opened && depth <= 0 && afterEnd) {
                                 if (pendingSubs > 0) { pendingSubs--; opened = false }
@@ -177,6 +188,18 @@ object ScriptSplitter {
             k++
         }
         return false
+    }
+
+    /** CREATE [OR REPLACE] TYPE BODY … or PACKAGE [BODY] … */
+    private fun isContainer(toks: List<Tok>, i: Int): Boolean {
+        if (!toks[i].isWord("CREATE")) return false
+        val words = ArrayList<Tok>()
+        var k = i
+        while (k < toks.size && words.size < 6) { if (toks[k].isSignificant) words += toks[k]; k++ }
+        var p = 1
+        if (words.getOrNull(p)?.isWord("OR") == true) p += 2
+        while (words.getOrNull(p)?.isWord("EDITIONABLE", "NONEDITIONABLE") == true) p++
+        return words.getOrNull(p)?.isWord("PACKAGE") == true || (words.getOrNull(p)?.isWord("TYPE") == true && words.getOrNull(p + 1)?.isWord("BODY") == true)
     }
 
     private fun nextSig(toks: List<Tok>, from: Int): Tok? {

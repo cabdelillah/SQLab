@@ -16,6 +16,13 @@ class Checker(private val session: Session, private val rt: PlsqlRuntime) {
         val cursors = HashSet<String>()
         val exceptions = HashSet<String>()
         val subs = HashMap<String, Subprogram>()
+        /** Announced subprograms (a package's, or forward declarations): true for a function. */
+        val specs = HashMap<String, Boolean>()
+        /** Types declared here: a record's fields, or null for a collection. */
+        val types = HashMap<String, Set<String>?>()
+        fun spec(n: String): Boolean? = specs[n] ?: parent?.spec(n)
+        fun hasType(n: String): Boolean = n in types || parent?.hasType(n) == true
+        fun typeFields(n: String): Set<String>? = if (n in types) types[n] else parent?.typeFields(n)
         fun v(n: String): SVar? = vars[n] ?: parent?.v(n)
         fun c(n: String): Boolean = n in cursors || parent?.c(n) == true
         fun e(n: String): Boolean = n in exceptions || parent?.e(n) == true
@@ -29,6 +36,12 @@ class Checker(private val session: Session, private val rt: PlsqlRuntime) {
     private var triggerColumns: Set<String> = emptySet()
     private var inFunction: Boolean? = null
     private var loopDepth = 0
+    /** Inside a type body: the type's methods, which are called by their name alone. */
+    private var selfMethods: Set<String> = emptySet()
+    /** The package being compiled: its own members may be written package.member before it is stored. */
+    private var currentPackage: String? = null
+
+    private fun isPackage(n: String) = n == currentPackage || rt.isPackage(n)
 
     private val predefined = setOf(
         "NO_DATA_FOUND", "TOO_MANY_ROWS", "ZERO_DIVIDE", "VALUE_ERROR", "INVALID_NUMBER", "DUP_VAL_ON_INDEX",
@@ -63,6 +76,31 @@ class Checker(private val session: Session, private val rt: PlsqlRuntime) {
         block(b, SScope(sc, b.label))
     }
 
+    /** [decls] are the specification's and the body's; [announced] the subprograms the specification promises. */
+    fun checkPackage(name: String, decls: List<Decl>, init: Block?, announced: List<SubprogramSpec>): OraException? = guard {
+        currentPackage = name
+        val sc = SScope(null)
+        // a package's subprograms may call each other in any order
+        for (d in decls) {
+            if (d is SubprogramDecl) sc.subs[d.sub.name] = d.sub
+            if (d is SubprogramSpec) sc.specs[d.name] = d.isFunction
+        }
+        announced.forEach { sc.specs[it.name] = it.isFunction }
+        block(Block(null, decls, init?.body ?: emptyList(), init?.handlers ?: emptyList(), init?.line ?: 1), sc)
+    }
+
+    fun checkTypeBody(attributes: List<String>, methodNames: Set<String>, methods: List<MethodDef>): OraException? = guard {
+        selfMethods = methodNames
+        for (m in methods) {
+            val sc = SScope(null)
+            if (!m.static) {
+                sc.vars["SELF"] = SVar(false, null, null)
+                attributes.forEach { sc.vars[it] = SVar(false, null, null) }
+            }
+            subprogram(m.sub, sc)
+        }
+    }
+
     private inline fun guard(f: () -> Unit): OraException? = try { f(); null } catch (p: Problem) { p.ex } catch (e: OraException) { e }
 
     private fun subprogram(sub: Subprogram, parent: SScope) {
@@ -95,7 +133,7 @@ class Checker(private val session: Session, private val rt: PlsqlRuntime) {
                 val cols = session.columnsOf(t.name) ?: fail(line, 201, "identifier '${t.name}' must be declared", "There's no table or cursor called ${t.name}.")
                 return cols.map { it.uppercase() }.toSet()
             }
-            is TypeRef.Named -> {}
+            is TypeRef.Named -> return sc.typeFields(t.base)
         }
         return null
     }
@@ -116,13 +154,15 @@ class Checker(private val session: Session, private val rt: PlsqlRuntime) {
                 is ExceptionDecl -> sc.exceptions += d.name
                 is ExceptionInit -> if (!sc.e(d.name)) fail(d.line, 201, "identifier '${d.name}' must be declared")
                 is SubprogramDecl -> { sc.subs[d.sub.name] = d.sub; subprogram(d.sub, sc) }
+                is SubprogramSpec -> sc.specs[d.name] = d.isFunction
+                is TypeDecl -> sc.types[d.name] = (d.def as? RecordDef)?.fields?.map { it.name }?.toSet()
             }
         }
         stmts(b.body, sc)
         for (h in b.handlers) {
             for (n in h.names) {
                 val simple = n.substringAfterLast('.')
-                if (simple !in predefined && !sc.e(simple))
+                if (simple !in predefined && !sc.e(simple) && !('.' in n && isPackage(n.substringBefore('.'))))
                     fail(h.line, 201, "identifier '$n' must be declared", "Declare it with: $n EXCEPTION; in the DECLARE section.")
             }
             stmts(h.body, sc)
@@ -170,13 +210,21 @@ class Checker(private val session: Session, private val rt: PlsqlRuntime) {
             }
             is RaiseStmt -> s.name?.let { n ->
                 val simple = n.substringAfterLast('.')
-                if (simple !in predefined && !sc.e(simple)) fail(s.line, 201, "identifier '$n' must be declared")
+                if (simple !in predefined && !sc.e(simple) && !('.' in n && isPackage(n.substringBefore('.')))) fail(s.line, 201, "identifier '$n' must be declared")
             }
             is CallStmt -> call(s.call, sc, asProcedure = true)
             is OpenStmt -> { if (!sc.c(s.cursor)) fail(s.line, 201, "identifier '${s.cursor}' must be declared"); s.args.forEach { expr(it.expr, sc) } }
             is FetchStmt -> { if (!sc.c(s.cursor)) fail(s.line, 201, "identifier '${s.cursor}' must be declared"); s.targets.forEach { target(it, sc, s.line) } }
             is CloseStmt -> if (!sc.c(s.cursor)) fail(s.line, 201, "identifier '${s.cursor}' must be declared")
             is SqlStmt -> s.into?.forEach { target(it, sc, s.line) }
+            is IndexAssignStmt -> {
+                val p = s.target.parts
+                if (sc.v(p[0]) == null && !(p.size >= 2 && isPackage(p[0])))
+                    fail(s.line, 201, "identifier '${s.target.full}' must be declared", "Declare the collection in the DECLARE section, or check the spelling.")
+                expr(s.index, sc); expr(s.value, sc)
+            }
+            is MemberCallStmt -> expr(s.call, sc)
+            is ForAllStmt -> { expr(s.lo, sc); expr(s.hi, sc) }
             is ExecImmediateStmt -> { expr(s.sql, sc); s.into?.forEach { target(it, sc, s.line) }; s.using.forEach { expr(it, sc) } }
             is BlockStmt -> block(s.block, SScope(sc, s.block.label))
         }
@@ -185,6 +233,7 @@ class Checker(private val session: Session, private val rt: PlsqlRuntime) {
     private fun target(t: NameRef, sc: SScope, line: Int) {
         if (t.bind) { bindRef(t, line, assigning = true); return }
         val p = t.parts
+        if (p.size >= 2 && sc.v(p[0]) == null && sc.hasLabel(p[0]) == null && isPackage(p[0])) return
         val v = sc.v(p[0]) ?: sc.hasLabel(p[0])?.let { ls -> p.getOrNull(1)?.let { ls.vars[it] } }
             ?: fail(line, 201, "identifier '${p.joinToString(".")}' must be declared", "Declare it in the DECLARE section, or check the spelling.")
         if (v.constant) fail(line, 363, "expression '${p.joinToString(".")}' cannot be used as an assignment target", "${p[0]} is a CONSTANT.")
@@ -212,6 +261,25 @@ class Checker(private val session: Session, private val rt: PlsqlRuntime) {
         c.args.forEach { expr(it.expr, sc) }
         val full = c.full.uppercase()
         if (asProcedure && full in builtinProcs) return
+        // a method of an object variable (or of a collection), a static method, or a sibling method
+        if (c.parts.size >= 2 && sc.v(c.parts[0]) != null) return
+        if (c.parts.size == 2 && session.types.get(c.parts[0])?.kind == "OBJECT") return
+        if (c.parts.size == 1 && c.parts[0] in selfMethods) return
+        // package.subprogram, package.collection(i), package.type(…)
+        if (c.parts.size >= 2 && isPackage(c.parts[0])) {
+            val p = c.parts[0]
+            val kind = if (p == currentPackage) "OTHER" else rt.packageMember(p, c.parts[1])
+                ?: fail(c.line, 302, "component '${c.parts[1]}' must be declared", "The package $p doesn't announce ${c.parts[1]}. Only what its specification lists can be used from outside.")
+            if (asProcedure && kind == "FUNCTION") fail(c.line, 221, "'${c.full}' is not a procedure or is undefined", "${c.full} is a function: use its value, e.g. v := ${c.full.lowercase()}(…);")
+            if (!asProcedure && kind == "PROCEDURE") fail(c.line, 222, "no function with name '${c.parts[1]}' exists in this scope", "${c.full} is a procedure: call it on its own line.")
+            return
+        }
+        if (c.parts.size == 1) sc.spec(c.parts[0])?.let { isFunction ->
+            if (asProcedure && isFunction) fail(c.line, 221, "'${c.parts[0]}' is not a procedure or is undefined")
+            if (!asProcedure && !isFunction) fail(c.line, 222, "no function with name '${c.parts[0]}' exists in this scope")
+            return
+        }
+        if (c.parts.size == 1 && !asProcedure && sc.hasType(c.parts[0])) return // a local collection type's constructor
         if (c.parts.size == 1) {
             val n = c.parts[0]
             val local = sc.s(n)
@@ -224,6 +292,8 @@ class Checker(private val session: Session, private val rt: PlsqlRuntime) {
             }
             if (!asProcedure && (Builtins.known(n) || n in Builtins.sqlOnly || n in setOf("SQLERRM", "UPDATING", "INSERTING", "DELETING"))) return
             if (sc.c(n)) return // cursor with arguments used in FOR
+            if (sc.v(n) != null) return // an element of a collection: v(i)
+            if (!asProcedure && session.types.get(n) != null) return // a type's constructor
         }
         if (!asProcedure && full == "DBMS_RANDOM.VALUE") return
         fail(c.line, 201, "identifier '${c.full}' must be declared",
@@ -239,7 +309,7 @@ class Checker(private val session: Session, private val rt: PlsqlRuntime) {
                 if (p.size == 1) {
                     if (sc.v(p[0]) != null || p[0] in bareWords) return
                     if (trigger != null && p[0] in setOf("INSERTING", "UPDATING", "DELETING")) return
-                    if (sc.s(p[0])?.isFunction == true) return
+                    if (sc.s(p[0])?.isFunction == true || p[0] in selfMethods || sc.spec(p[0]) == true) return
                     val stored = try { rt.storedSub(p[0]) } catch (_: OraException) { null }
                     if (stored?.isFunction == true) return
                     fail(e.line, 201, "identifier '${p[0]}' must be declared", "Declare it in the DECLARE section, or check the spelling. Text values need single quotes: '${p[0].lowercase()}'.")
@@ -251,6 +321,12 @@ class Checker(private val session: Session, private val rt: PlsqlRuntime) {
                 }
                 if (sc.hasLabel(p[0]) != null) return
                 if (trigger != null && (p[0] == "NEW" || p[0] == "OLD")) return
+                if (session.types.get(p[0])?.kind == "OBJECT") return // a static method without arguments
+                if (isPackage(p[0])) {
+                    if (p[0] != currentPackage && rt.packageMember(p[0], p[1]) == null)
+                        fail(e.line, 302, "component '${p[1]}' must be declared", "The package ${p[0]} doesn't announce ${p[1]}.")
+                    return
+                }
                 fail(e.line, 201, "identifier '${p.joinToString(".")}' must be declared")
             }
             is CallExpr -> call(e, sc, asProcedure = false)
@@ -262,6 +338,7 @@ class Checker(private val session: Session, private val rt: PlsqlRuntime) {
             is LikeExpr -> { expr(e.e, sc); expr(e.pattern, sc); e.escape?.let { expr(it, sc) } }
             is CaseExpr -> { e.subject?.let { expr(it, sc) }; e.whens.forEach { (a, b) -> expr(a, sc); expr(b, sc) }; e.elseExpr?.let { expr(it, sc) } }
             is AttrExpr -> if (e.target != "SQL" && !sc.c(e.target)) fail(e.line, 201, "identifier '${e.target}' must be declared")
+            is Member -> { expr(e.base, sc); e.args?.forEach { expr(it.expr, sc) } }
         }
     }
 }

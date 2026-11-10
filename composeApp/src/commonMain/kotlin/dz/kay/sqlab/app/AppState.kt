@@ -703,7 +703,7 @@ class AppState(private val scope: CoroutineScope) {
                                     is dz.kay.sqlab.plsql.AnonymousUnit -> checker.checkBlock(unit.block)
                                     is dz.kay.sqlab.plsql.CreateSubprogramUnit -> checker.checkSubprogram(unit.sub)
                                     is dz.kay.sqlab.plsql.CreateTriggerUnit -> if (s.columnsOf(unit.header.table) != null) checker.checkTrigger(unit.header, unit.block) else null
-                                    null -> null
+                                    else -> null
                                 }
                                 problem?.let { out += Problem(u.startLine + (it.line ?: 1) - 1, true, it.oraMessage, it.hint) }
                             }

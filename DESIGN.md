@@ -68,7 +68,19 @@ DML with variables, nested blocks, predefined exceptions, user exceptions,
 
 Your own functions can be called from SQL (`SELECT double_de(sal) FROM emp`).
 
-Not simulated: packages, object types, collections, records types declared with `TYPE … IS RECORD`,
-`BULK COLLECT`, `GOTO`, `RETURNING … INTO`, dynamic SQL beyond simple `EXECUTE IMMEDIATE`.
-Not in SQL: `CONNECT BY` hierarchies, `PIVOT`, `REGEXP_*` functions.
+Also simulated: `TYPE … IS RECORD`, collections (`TABLE OF`, `VARRAY`, `INDEX BY`) with their methods,
+`BULK COLLECT` and `FORALL`, variables of `CREATE TYPE` object and collection types, and packages
+(`CREATE PACKAGE` / `PACKAGE BODY`; a package's variables live for the session and are reset when any
+stored code is recompiled).
+
+Not simulated: `REF CURSOR`, `GOTO`, `RETURNING … INTO`, hand-written object constructors, package
+cursors, dynamic SQL beyond simple `EXECUTE IMMEDIATE`. Not in SQL: `PIVOT`.
+
+Object-relational SQL (`engine/ObjectTypes.kt`): `REF` (a REF holds its object table and the row's id;
+`REF()`, `DEREF`, `VALUE`, `IS DANGLING`, navigation with the dot), subtypes (`UNDER`, `NOT FINAL`,
+`NOT INSTANTIABLE`, `TREAT`, `IS OF`; an object table of the supertype keeps a subtype row's own
+attributes in `sqlab_row_types`), and methods (`MEMBER` / `STATIC`, `OVERRIDING`, `CREATE TYPE BODY`).
+SQLite can't call PL/SQL, so `obj.method()` in SQL is evaluated like a stored function: once per
+distinct object, through `FunctionMaterializer`. `REGEXP_*` functions go the same way, and
+`CONNECT BY` (`engine/ConnectBy.kt`) is rewritten into a recursive query, one table per block.
 The app labels the engine "PL/SQL simulator" so it is never mistaken for real Oracle.

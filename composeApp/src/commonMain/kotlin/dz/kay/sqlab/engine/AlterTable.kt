@@ -14,7 +14,10 @@ class AlterTable(private val s: Session) {
         val rest = sig.subList(4, sig.size)
         when (action.upper) {
             "RENAME" -> {
-                if (rest.firstOrNull()?.isWord("TO") == true) conn.execute("ALTER TABLE ${s.quoteIdent(table)} RENAME TO ${s.quoteIdent(rest[1].text)}")
+                if (rest.firstOrNull()?.isWord("TO") == true) {
+                    conn.execute("ALTER TABLE ${s.quoteIdent(table)} RENAME TO ${s.quoteIdent(rest[1].text)}")
+                    conn.execute("UPDATE sqlab_object_tables SET name = ? WHERE name = ?", listOf(rest[1].text.trim('"'), table.trim('"')))
+                }
                 else if (rest.firstOrNull()?.isWord("COLUMN") == true) conn.execute("ALTER TABLE ${s.quoteIdent(table)} RENAME COLUMN ${s.quoteIdent(rest[1].text)} TO ${s.quoteIdent(rest[3].text)}")
                 else throw OraException(14155, "missing PARTITION or SUBPARTITION keyword")
             }
@@ -172,7 +175,9 @@ class AlterTable(private val s: Session) {
         val shared = oldCols.filter { it.uppercase() in newCols && (dropColumns == null || it.uppercase() !in dropColumns) }
         val list = shared.joinToString(", ") { s.quoteIdent(it) }
         try {
-            if (shared.isNotEmpty()) conn.execute("INSERT INTO $tmp ($list) SELECT $list FROM ${s.quoteIdent(realName)}")
+            // an object table keeps its row ids: REFs point to them
+            val ids = if (realName.uppercase() in s.types.objectTables()) "rowid, " else ""
+            if (shared.isNotEmpty()) conn.execute("INSERT INTO $tmp ($ids$list) SELECT $ids$list FROM ${s.quoteIdent(realName)}")
         } catch (e: SqliteError) {
             val msg = e.message ?: ""
             throw when {

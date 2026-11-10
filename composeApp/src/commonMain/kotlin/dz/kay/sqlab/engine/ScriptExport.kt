@@ -21,6 +21,18 @@ object ScriptExport {
             out.appendLine()
         }
 
+        val types = typesInOrder(s)
+        if (types.isNotEmpty()) {
+            out.appendLine("-- Types")
+            // a type that others point to with REF is announced first, so the order below always works
+            val announced = types.flatMap { t -> (t.attributes.map { it.second } + listOfNotNull(t.element)).mapNotNull { s.types.refTarget(it) } }.distinct().sorted()
+            for (name in announced) out.appendLine("CREATE TYPE ${name.lowercase()};")
+            for (t in types) { out.appendLine(t.source.trim().trimEnd(';') + ";"); out.appendLine("/") }
+            // the methods' code, once every type exists
+            for (t in types) t.body?.let { out.appendLine(it.trim()); out.appendLine("/") }
+            out.appendLine()
+        }
+
         for (t in tables) {
             out.appendLine(s.ddlOf(t).trim())
             out.appendLine()
@@ -35,7 +47,8 @@ object ScriptExport {
             out.appendLine("-- ${t.uppercase()}: ${rows.size} row${if (rows.size == 1) "" else "s"}")
             val colList = cols.joinToString(", ") { it.lowercase() }
             for (r in rows) {
-                val values = r.mapIndexed { i, v -> literal(v, isDate[i]) }
+                // an object or a collection is written as its constructor: ADRESSE_T('1 rue A', 'Alger')
+                val values = r.mapIndexed { i, v -> if (v is String && (v.startsWith("{\"_t\":") || v.startsWith("{\"_ref\":"))) s.types.literal(v) else literal(v, isDate[i]) }
                 out.appendLine("INSERT INTO ${t.lowercase()} ($colList) VALUES (${values.joinToString(", ")});")
             }
             out.appendLine()
@@ -82,12 +95,26 @@ object ScriptExport {
 
     private fun quote(s: String) = "'" + s.replace("'", "''") + "'"
 
+    /** Types ordered so each one comes after the types it uses. */
+    private fun typesInOrder(s: Session): List<ObjectTypes.UserType> {
+        val all = s.types.all()
+        val done = LinkedHashMap<String, ObjectTypes.UserType>()
+        fun visit(t: ObjectTypes.UserType, path: Set<String>) {
+            if (t.name in done || t.name in path) return
+            t.supertype?.let { all[it] }?.let { visit(it, path + t.name) }
+            (t.attributes.map { it.second } + listOfNotNull(t.element)).forEach { used -> all[used.substringBefore('(').trim()]?.let { visit(it, path + t.name) } }
+            done[t.name] = t
+        }
+        all.values.forEach { visit(it, emptySet()) }
+        return done.values.filter { !it.isIncomplete }
+    }
+
     /** Tables ordered so every table comes after the tables its foreign keys point to. */
     private fun orderByForeignKeys(s: Session): List<String> {
         val tables = s.userTables()
         val parents = tables.associateWith { t ->
             s.conn.query("SELECT \"table\" FROM pragma_foreign_key_list(?)", listOf(t)).rows
-                .map { it[0].toString() }.filter { p -> !p.equals(t, ignoreCase = true) }.toSet()
+                .map { it[0].toString() }.filter { p -> !p.equals(t, ignoreCase = true) }.toSet() + s.types.referencedTables(t)
         }
         val done = LinkedHashSet<String>()
         fun visit(t: String, path: Set<String>) {

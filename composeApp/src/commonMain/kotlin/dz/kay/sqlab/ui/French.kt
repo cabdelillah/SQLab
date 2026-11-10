@@ -263,6 +263,7 @@ internal object French {
         "Database {0} deleted." to "Base {0} supprimée.",
         "Database {0} deleted. It was the last one, so an empty database \"{1}\" is open." to "Base {0} supprimée. C'était la dernière, donc une base vide « {1} » est ouverte.",
         "Copied to {0}." to "Copiée vers {0}.",
+        "announced, not defined yet" to "annoncé, pas encore défini",
         "The sample database was restored." to "La base d'exemple a été restaurée.",
         "Database {0} imported." to "Base {0} importée.",
         "Opened {0}." to "{0} ouvert.",

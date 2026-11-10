@@ -7,7 +7,8 @@ package dz.kay.sqlab.engine
  */
 class QueryExplainer(private val s: Session) {
 
-    enum class Clause { FROM, JOIN, WHERE, GROUP_BY, HAVING, SELECT, ORDER_BY, FETCH }
+    /** QUERY is one SELECT of a UNION / INTERSECT / MINUS; the set operators are steps of their own. */
+    enum class Clause { FROM, JOIN, WHERE, GROUP_BY, HAVING, SELECT, ORDER_BY, FETCH, QUERY, UNION, UNION_ALL, INTERSECT, MINUS }
 
     data class Step(
         val clause: Clause,
@@ -39,8 +40,7 @@ class QueryExplainer(private val s: Session) {
         for (i in sig.indices) { if (sig[i].isOp(")")) depth--; d[i] = depth; if (sig[i].isOp("(")) depth++ }
         val clauses = LinkedHashMap<String, Int>()
         for (i in sig.indices) if (d[i] == 0 && sig[i].type == TokType.WORD && sig[i].upper in clauseWords && !clauses.containsKey(sig[i].upper)) clauses[sig[i].upper] = i
-        if (listOf("UNION", "INTERSECT", "MINUS", "EXCEPT").any { it in clauses })
-            throw NotAQuery(Lang.m("Explain doesn't handle UNION, INTERSECT or MINUS yet. Explain each SELECT on its own.", "Expliquer ne gère pas encore UNION, INTERSECT ou MINUS. Expliquez chaque SELECT séparément."))
+        if (listOf("UNION", "INTERSECT", "MINUS", "EXCEPT").any { it in clauses }) return explainSet(text, sig, d)
         val from = clauses["FROM"] ?: throw NotAQuery(Lang.m("This SELECT has no FROM clause, so there is nothing to explain.", "Ce SELECT n'a pas de clause FROM : il n'y a rien à expliquer."))
 
         fun pos(word: String) = clauses[word]
@@ -147,6 +147,67 @@ class QueryExplainer(private val s: Session) {
                 })) return steps
         if (order.isNotEmpty() && !step(Clause.ORDER_BY, order, "$base $order", note = { Lang.m("Sort the result. ORDER BY never changes how many rows there are.", "On trie le résultat. ORDER BY ne change jamais le nombre de lignes.") })) return steps
         if (fetch.isNotEmpty()) step(Clause.FETCH, fetch, "$base $order $fetch", note = { c -> Lang.m("Keep only the first rows of the sorted result: ${rows(c)}.", "On garde seulement les premières lignes du résultat trié : ${rows(c)}.") })
+        return steps
+    }
+
+    /**
+     * SELECT … UNION / UNION ALL / INTERSECT / MINUS SELECT …: each query on its own, then the results
+     * combined one operator at a time from top to bottom (Oracle gives them all the same priority),
+     * then the ORDER BY and FETCH that apply to the whole.
+     */
+    private fun explainSet(text: String, sig: List<Tok>, d: IntArray): List<Step> {
+        fun slice(a: Int, b: Int): String = if (a >= b) "" else text.substring(sig[a].start, sig[b - 1].end)
+        val ops = sig.indices.filter { d[it] == 0 && sig[it].isWord("UNION", "INTERSECT", "MINUS", "EXCEPT") }
+        // what follows the last query belongs to the whole statement
+        val tail = (ops.last() + 1 until sig.size).firstOrNull { d[it] == 0 && sig[it].isWord("ORDER", "FETCH", "OFFSET") } ?: sig.size
+        val fetchAt = (tail until sig.size).firstOrNull { d[it] == 0 && sig[it].isWord("FETCH", "OFFSET") } ?: sig.size
+        val order = if (tail < sig.size && sig[tail].isWord("ORDER")) slice(tail, fetchAt) else ""
+        val fetch = slice(fetchAt, sig.size)
+        // each query's tokens: from after the operator (and its ALL) to the next operator
+        val starts = listOf(0) + ops.map { if (sig.getOrNull(it + 1)?.isWord("ALL") == true) it + 2 else it + 1 }
+        val ends = ops + tail
+        val steps = ArrayList<Step>()
+        fun step(clause: Clause, code: String, sql: String, note: (Int) -> String, warn: (Int) -> String? = { null }): Int? =
+            try {
+                val rs = s.executeStatement(Lexer.significant(sql), emptyList()).rows ?: RowSet.EMPTY
+                steps += Step(clause, code.trim(), note(rs.rows.size), rs.rows.size, rs.columns, rs.rows.take(5), warn(rs.rows.size))
+                rs.rows.size
+            } catch (e: OraException) {
+                steps += Step(clause, code.trim(), Lang.m("This step fails in Oracle.", "Cette étape échoue dans Oracle."), 0, emptyList(), emptyList(), error = e.oraMessage + if (e.hint.isNotEmpty()) "\n" + e.hint else "")
+                null
+            }
+        val counts = ArrayList<Int>()
+        for (n in starts.indices) {
+            val q = slice(starts[n], ends[n])
+            counts += step(Clause.QUERY, q, q, note = { c -> Lang.m("Query ${n + 1} on its own: ${rows(c)}.", "La requête ${n + 1} seule : ${rows(c)}.") }) ?: return steps
+        }
+        var soFar = counts[0]
+        for ((n, op) in ops.withIndex()) {
+            val all = sig.getOrNull(op + 1)?.isWord("ALL") == true
+            val clause = when { sig[op].isWord("UNION") -> if (all) Clause.UNION_ALL else Clause.UNION; sig[op].isWord("INTERSECT") -> Clause.INTERSECT; else -> Clause.MINUS }
+            val before = soFar
+            val other = counts[n + 1]
+            val which = if (n == 0) Lang.m("query 1", "la requête 1") else Lang.m("the result so far", "le résultat obtenu")
+            soFar = step(clause, slice(op, starts[n + 1]) + " " + Lang.m("query ${n + 2}", "requête ${n + 2}"), slice(0, ends[n + 1]),
+                note = { c ->
+                    when (clause) {
+                        Clause.UNION -> Lang.m("Put $which and query ${n + 2} together, then remove the duplicate rows: $before + $other → ${rows(c)}.", "On réunit $which et la requête ${n + 2}, puis on retire les doublons : $before + $other → ${rows(c)}.")
+                        Clause.UNION_ALL -> Lang.m("Put $which and query ${n + 2} together, duplicates included: $before + $other = ${rows(c)}.", "On réunit $which et la requête ${n + 2}, doublons compris : $before + $other = ${rows(c)}.")
+                        Clause.INTERSECT -> Lang.m("Keep only the rows found in both $which and query ${n + 2}: ${rows(c)}.", "On garde seulement les lignes présentes à la fois dans $which et dans la requête ${n + 2} : ${rows(c)}.")
+                        else -> Lang.m("Keep the rows of $which that query ${n + 2} doesn't return: $before → ${rows(c)}.", "On garde les lignes de $which que la requête ${n + 2} ne renvoie pas : $before → ${rows(c)}.")
+                    }
+                },
+                warn = { c ->
+                    when {
+                        clause == Clause.UNION && c == before + other && c > 0 -> Lang.m("No duplicate was removed here, so UNION ALL gives the same result without the cost of comparing rows.", "Aucun doublon n'a été retiré : UNION ALL donne le même résultat sans le coût de la comparaison.")
+                        clause == Clause.INTERSECT && c == 0 && before > 0 && other > 0 -> Lang.m("The two results have no row in common. Rows must be equal in every column to count.", "Les deux résultats n'ont aucune ligne commune. Deux lignes doivent être égales sur toutes les colonnes.")
+                        else -> null
+                    }
+                }) ?: return steps
+        }
+        val whole = slice(0, tail)
+        if (order.isNotEmpty() && step(Clause.ORDER_BY, order, "$whole $order", note = { Lang.m("Sort the combined result. ORDER BY comes once, at the end, and uses the first query's column names.", "On trie le résultat réuni. ORDER BY s'écrit une seule fois, à la fin, avec les noms de colonnes de la première requête.") }) == null) return steps
+        if (fetch.isNotEmpty()) step(Clause.FETCH, fetch, "$whole $order $fetch", note = { c -> Lang.m("Keep only the first rows of the sorted result: ${rows(c)}.", "On garde seulement les premières lignes du résultat trié : ${rows(c)}.") })
         return steps
     }
 

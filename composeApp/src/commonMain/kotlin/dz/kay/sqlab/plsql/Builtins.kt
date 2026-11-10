@@ -24,7 +24,71 @@ object Builtins {
         "CONCAT", "CHR", "ASCII", "NVL", "NVL2", "COALESCE", "NULLIF", "ROUND", "TRUNC", "MOD", "ABS", "POWER", "SQRT",
         "FLOOR", "CEIL", "SIGN", "EXP", "LN", "LOG", "GREATEST", "LEAST", "TO_CHAR", "TO_NUMBER", "TO_DATE", "SYSDATE",
         "ADD_MONTHS", "MONTHS_BETWEEN", "LAST_DAY", "NEXT_DAY", "REMAINDER", "TRANSLATE", "REGEXP_LIKE", "USER",
+        "REGEXP_SUBSTR", "REGEXP_REPLACE", "REGEXP_INSTR", "REGEXP_COUNT",
     )
+
+    /** SQLite has no regular expressions: FunctionMaterializer computes these here and hands SQL the results. */
+    val regexFunctions = setOf("REGEXP_LIKE", "REGEXP_SUBSTR", "REGEXP_REPLACE", "REGEXP_INSTR", "REGEXP_COUNT")
+
+    private val posixClasses = mapOf("alpha" to "a-zA-Z", "digit" to "0-9", "alnum" to "a-zA-Z0-9", "upper" to "A-Z", "lower" to "a-z",
+        "space" to "\\s", "blank" to " \\t", "punct" to "!-\\/:-@\\[-`{-~", "xdigit" to "0-9A-Fa-f", "cntrl" to "\\x00-\\x1f",
+        "print" to "\\x20-\\x7e", "graph" to "\\x21-\\x7e")
+
+    /** An Oracle regular expression and its match parameter ('i', 'c', 'm', 'n') as a Kotlin Regex. */
+    private fun oraRegex(pattern: String, flags: String?): Regex {
+        var p = pattern
+        for ((k, v) in posixClasses) p = p.replace("[:$k:]", v)
+        val options = HashSet<RegexOption>()
+        for (c in flags.orEmpty()) when (c) {
+            'i' -> options += RegexOption.IGNORE_CASE
+            'c' -> options -= RegexOption.IGNORE_CASE
+            'm' -> options += RegexOption.MULTILINE
+            // 'n': the dot also matches a line break
+            'n' -> {
+                val sb = StringBuilder()
+                var k = 0
+                var inClass = false
+                while (k < p.length) {
+                    val ch = p[k]
+                    when {
+                        ch == '\\' && k + 1 < p.length -> { sb.append(ch).append(p[k + 1]); k++ }
+                        ch == '[' -> { inClass = true; sb.append(ch) }
+                        ch == ']' -> { inClass = false; sb.append(ch) }
+                        ch == '.' && !inClass -> sb.append("[\\s\\S]")
+                        else -> sb.append(ch)
+                    }
+                    k++
+                }
+                p = sb.toString()
+            }
+            'x' -> {}
+            else -> throw OraException(1760, "illegal argument for function", "The match parameter is made of i (ignore case), c (case-sensitive), m (multi-line) and n (dot matches a new line).")
+        }
+        return try { Regex(p, options) } catch (e: Throwable) {
+            throw OraException(12725, "unmatched parentheses in regular expression", "Oracle can't read the pattern '$pattern'. Check its parentheses and brackets.")
+        }
+    }
+
+    /** The matches of [rx] in [str] from the 1-based [position]. */
+    private fun matches(rx: Regex, str: String, position: Int): Sequence<MatchResult> {
+        if (position < 1) throw OraException(1428, "argument '$position' is out of range", "The position starts at 1.")
+        return if (position - 1 > str.length) emptySequence() else rx.findAll(str, position - 1)
+    }
+
+    /** Oracle writes a group of the match as \1 … \9 in the replacement text. */
+    private fun expand(replacement: String, m: MatchResult): String {
+        val sb = StringBuilder()
+        var k = 0
+        while (k < replacement.length) {
+            val c = replacement[k]
+            if (c == '\\' && k + 1 < replacement.length) {
+                val nx = replacement[k + 1]
+                if (nx.isDigit()) sb.append(m.groupValues.getOrNull(nx - '0') ?: "") else sb.append(nx)
+                k += 2
+            } else { sb.append(c); k++ }
+        }
+        return sb.toString()
+    }
 
     /** Every function name SQL itself understands (used to decide what PL/SQL must evaluate). */
     val sqlNative = names + sqlOnly + setOf("CAST", "EXISTS", "IN", "VALUES", "EXTRACT", "ROWNUM", "LENGTHB", "SOUNDEX", "TO_TIMESTAMP")
@@ -208,7 +272,49 @@ object Builtins {
                 while (((x.epochDay % 7 + 7 + 3) % 7).toInt() != idx) x = x.plusDays(1.0)
                 x
             }
-            "REGEXP_LIKE" -> { need(2); val str = s(a[0]) ?: return null; val p = s(a[1]) ?: return null; Regex(p).containsMatchIn(str) }
+            "REGEXP_LIKE" -> { need(2); val str = s(a[0]) ?: return null; val p = s(a[1]) ?: return null; oraRegex(p, s(a.getOrNull(2))).containsMatchIn(str) }
+            // REGEXP_SUBSTR(text, pattern [, position [, occurrence [, match_param [, group]]]])
+            "REGEXP_SUBSTR" -> {
+                need(2)
+                val str = s(a[0]) ?: return null; val p = s(a[1]) ?: return null
+                val m = matches(oraRegex(p, s(a.getOrNull(4))), str, n(a.getOrNull(2))?.toInt() ?: 1).elementAtOrNull((n(a.getOrNull(3))?.toInt() ?: 1) - 1) ?: return null
+                m.groups[n(a.getOrNull(5))?.toInt() ?: 0]?.value?.ifEmpty { null }
+            }
+            // REGEXP_REPLACE(text, pattern [, replacement [, position [, occurrence [, match_param]]]])
+            "REGEXP_REPLACE" -> {
+                need(2)
+                val str = s(a[0]) ?: return null
+                val p = s(a[1]) ?: return str
+                val rep = s(a.getOrNull(2)) ?: ""
+                val from = n(a.getOrNull(3))?.toInt() ?: 1
+                val occurrence = n(a.getOrNull(4))?.toInt() ?: 0
+                val sb = StringBuilder()
+                var last = 0
+                var count = 0
+                for (m in matches(oraRegex(p, s(a.getOrNull(5))), str, from)) {
+                    count++
+                    if (occurrence != 0 && count != occurrence) continue
+                    sb.append(str, last, m.range.first).append(expand(rep, m))
+                    last = m.range.last + 1
+                }
+                sb.append(str, last, str.length).toString().ifEmpty { null }
+            }
+            // REGEXP_INSTR(text, pattern [, position [, occurrence [, return_option [, match_param [, group]]]]])
+            "REGEXP_INSTR" -> {
+                need(2)
+                val str = s(a[0]) ?: return null; val p = s(a[1]) ?: return null
+                val m = matches(oraRegex(p, s(a.getOrNull(5))), str, n(a.getOrNull(2))?.toInt() ?: 1).elementAtOrNull((n(a.getOrNull(3))?.toInt() ?: 1) - 1) ?: return 0.0
+                val g = m.groups[n(a.getOrNull(6))?.toInt() ?: 0] ?: return 0.0
+                // where the group starts inside the match (a group has no position of its own on every platform)
+                val first = m.range.first + maxOf(0, m.value.indexOf(g.value))
+                (if ((n(a.getOrNull(4))?.toInt() ?: 0) == 1) first + g.value.length + 1 else first + 1).toDouble()
+            }
+            // REGEXP_COUNT(text, pattern [, position [, match_param]])
+            "REGEXP_COUNT" -> {
+                need(2)
+                val str = s(a[0]) ?: return null; val p = s(a[1]) ?: return null
+                matches(oraRegex(p, s(a.getOrNull(3))), str, n(a.getOrNull(2))?.toInt() ?: 1).count().toDouble()
+            }
             else -> null
         }
     }

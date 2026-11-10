@@ -152,16 +152,18 @@ class Dictionary(private val s: Session) {
             "LOCAL_METHODS $n", "TYPEID ${v(256)}"),
         ) {
             s.types.all().values.map { t ->
-                listOf(t.name, null, if (t.isCollection) "COLLECTION" else "OBJECT", t.attributes.size.toLong(), 0L, "NO", "NO", "YES", "YES", "YES",
-                    null, null, null, null, null)
+                listOf(t.name, null, if (t.isCollection) "COLLECTION" else "OBJECT", t.attributes.size.toLong(), t.methods.size.toLong(), "NO", if (t.isIncomplete) "YES" else "NO",
+                    if (t.notFinal) "NO" else "YES", if (t.notInstantiable) "NO" else "YES", "YES",
+                    t.supertype?.let { OWNER }, t.supertype, null, null, null)
             }
         },
         View("USER_TYPE_ATTRS", cols("TYPE_NAME $v", "ATTR_NAME $v", "ATTR_TYPE_MOD ${v(7)}", "ATTR_TYPE_OWNER $v", "ATTR_TYPE_NAME $v", "LENGTH $n",
             "PRECISION $n", "SCALE $n", "CHARACTER_SET_NAME ${v(44)}", "ATTR_NO $n", "INHERITED ${v(3)}", "CHAR_USED ${v(1)}"),
         ) {
             s.types.all().values.flatMap { t -> t.attributes.mapIndexed { k, (attr, type) ->
-                val o = oracleType(type)
-                listOf(t.name, attr, null, if (o.userType) OWNER else null, o.dataType, if (o.isNumber || o.userType) null else o.length,
+                val ref = s.types.refTarget(type)
+                val o = oracleType(ref ?: type)
+                listOf(t.name, attr, if (ref != null) "REF" else null, if (o.userType) OWNER else null, o.dataType, if (o.isNumber || o.userType) null else o.length,
                     o.precision, o.scale, o.charset, k + 1L, "NO", o.charUsed)
             } }
         },
@@ -656,7 +658,8 @@ class Dictionary(private val s: Session) {
         s.conn.query("SELECT upper(name), type, status FROM sqlab_objects ORDER BY type, name").rows.forEach { r ->
             val type = r[1].toString()
             val status = r[2]?.toString()?.let { if (it == "ENABLED" || it == "DISABLED") "VALID" else it } ?: "VALID"
-            add(r[0].toString(), type, status, namespace = if (type == "TRIGGER") 3L else 1L, editionable = "Y")
+            // a package body is kept under "NAME BODY"; Oracle lists it under the package's name
+            add(r[0].toString().removeSuffix(" BODY"), type, status, namespace = if (type == "TRIGGER") 3L else if (type == "PACKAGE BODY") 2L else 1L, editionable = "Y")
         }
         s.types.all().values.forEach { add(it.name, "TYPE", editionable = "Y") }
         return out
@@ -703,8 +706,9 @@ class Dictionary(private val s: Session) {
 
     private fun sourceRows(): List<List<Any?>> {
         val out = ArrayList<List<Any?>>()
-        val stored = s.conn.query("SELECT upper(name), type, source FROM sqlab_objects ORDER BY name").rows +
-            s.types.all().values.map { listOf(it.name, "TYPE", it.source) }
+        val stored = s.conn.query("SELECT upper(name), type, source FROM sqlab_objects ORDER BY name").rows.map { listOf(it[0].toString().removeSuffix(" BODY"), it[1], it[2]) } +
+            s.types.all().values.map { listOf(it.name, "TYPE", it.source) } +
+            s.types.all().values.filter { it.body != null }.map { listOf(it.name, "TYPE BODY", it.body) }
         for (r in stored) {
             // Oracle keeps the source from PROCEDURE / FUNCTION / TRIGGER / TYPE on, without CREATE OR REPLACE
             val src = r[2]?.toString().orEmpty().trimStart()

@@ -15,9 +15,13 @@ class FunctionMaterializer(private val s: Session) {
     private val clauseEnders = setOf("WHERE", "GROUP", "HAVING", "ORDER", "UNION", "INTERSECT", "MINUS", "EXCEPT", "FETCH", "OFFSET", "CONNECT", "START")
 
     fun rewrite(sig: List<Tok>, binds: List<Any?>): Pair<List<Tok>, List<Any?>> {
-        val names = s.plsql.storedFunctionNames()
-        if (names.isEmpty() || sig.none { it.type == TokType.WORD && it.upper in names }) return sig to binds
-        var toks = sig
+        // SQLAB_METHOD is what ObjectTypes leaves for obj.method(…)
+        val own = s.plsql.storedFunctionNames() + "SQLAB_METHOD" + dz.kay.sqlab.plsql.Builtins.regexFunctions
+        // package.function(…) is read as one name
+        val packaged = s.plsql.packageFunctionNames()
+        var toks = if (packaged.isEmpty()) sig else merge(sig, packaged)
+        val names = own + packaged
+        if (toks.none { it.type == TokType.WORD && it.upper in names }) return sig to binds
         val allBinds = ArrayList(binds)
         var guard = 0
         while (guard++ < 50) {
@@ -28,6 +32,20 @@ class FunctionMaterializer(private val s: Session) {
             toks = replaceCall(toks, k, allBinds)
         }
         return toks to allBinds
+    }
+
+    private fun merge(sig: List<Tok>, packaged: Set<String>): List<Tok> {
+        val out = ArrayList<Tok>()
+        var i = 0
+        while (i < sig.size) {
+            val t = sig[i]
+            if (t.type == TokType.WORD && sig.getOrNull(i + 1)?.isOp(".") == true && sig.getOrNull(i + 2)?.type == TokType.WORD && sig.getOrNull(i + 3)?.isOp("(") == true &&
+                sig.getOrNull(i - 1)?.isOp(".") != true && (t.upper + "." + sig[i + 2].upper) in packaged) {
+                out += Tok(TokType.WORD, t.text + "." + sig[i + 2].text, t.start, sig[i + 2].end, t.line)
+                i += 3
+            } else { out += t; i++ }
+        }
+        return out
     }
 
     private fun closeOf(toks: List<Tok>, open: Int): Int {
@@ -72,7 +90,12 @@ class FunctionMaterializer(private val s: Session) {
             }
             replacement = out
         }
-        return toks.subList(0, k) + replacement + toks.subList(close + 1, toks.size)
+        // REGEXP_LIKE is a condition, not a value: true when the stored result is 1
+        val at = toks[k]
+        val value = if (name != "REGEXP_LIKE") replacement else
+            listOf(Tok(TokType.PUNCT, "(", at.start, at.end, at.line)) + replacement +
+                listOf(Tok(TokType.OP, "=", at.start, at.end, at.line), Tok(TokType.NUMBER, "1", at.start, at.end, at.line), Tok(TokType.PUNCT, ")", at.start, at.end, at.line))
+        return toks.subList(0, k) + value + toks.subList(close + 1, toks.size)
     }
 
     /** The FROM part (tables and joins) of the query block containing token [k]. */

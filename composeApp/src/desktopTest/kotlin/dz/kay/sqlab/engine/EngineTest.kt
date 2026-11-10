@@ -249,6 +249,23 @@ class EngineTest {
         assertEquals(3, steps[1].count)
     }
 
+    @Test fun explainCombinesQueriesOneOperatorAtATime() {
+        val steps = QueryExplainer(s).explain(
+            "SELECT ville FROM client UNION SELECT ville FROM client WHERE 1 = 0 UNION ALL SELECT ville FROM client MINUS SELECT 'nulle part' FROM dual ORDER BY 1")
+        assertEquals(listOf(QueryExplainer.Clause.QUERY, QueryExplainer.Clause.QUERY, QueryExplainer.Clause.QUERY, QueryExplainer.Clause.QUERY,
+            QueryExplainer.Clause.UNION, QueryExplainer.Clause.UNION_ALL, QueryExplainer.Clause.MINUS, QueryExplainer.Clause.ORDER_BY), steps.map { it.clause })
+        val clients = steps[0].count
+        val towns = steps[4].count
+        assertTrue(towns in 1..clients)
+        assertEquals(towns + clients, steps[5].count)
+        assertEquals(0, steps[1].count)
+        assertTrue(steps.all { it.error == null }, steps.mapNotNull { it.error }.joinToString())
+        // a different number of columns fails at the operator, with Oracle's error
+        val bad = QueryExplainer(s).explain("SELECT nom, ville FROM client INTERSECT SELECT ville FROM client")
+        assertEquals(QueryExplainer.Clause.INTERSECT, bad.last().clause)
+        assertTrue("ORA-01789" in (bad.last().error ?: ""), bad.last().error)
+    }
+
     @Test fun explainFlagsCartesianProducts() {
         val steps = QueryExplainer(s).explain("SELECT * FROM client NATURAL JOIN ligne_cmd")
         assertEquals(230, steps[1].count)

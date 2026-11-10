@@ -69,6 +69,12 @@ class Session(val conn: SqlConnection) : SqlContext {
         conn.execute("CREATE TABLE IF NOT EXISTS sqlab_view_src (name TEXT PRIMARY KEY COLLATE NOCASE, source TEXT)")
         // CREATE TYPE: object types and collections (see ObjectTypes)
         conn.execute("CREATE TABLE IF NOT EXISTS sqlab_types (name TEXT PRIMARY KEY COLLATE NOCASE, kind TEXT, attrs TEXT, elem TEXT, lim INTEGER, source TEXT)")
+        // a subtype (UNDER), NOT FINAL / NOT INSTANTIABLE, and the type body with the methods' code
+        for (c in listOf("super", "opts", "body")) tryExec("ALTER TABLE sqlab_types ADD COLUMN $c TEXT")
+        // an object table's row that holds a subtype: its real type and the attributes the table has no column for
+        conn.execute("CREATE TABLE IF NOT EXISTS sqlab_row_types (tbl TEXT COLLATE NOCASE, row_id INTEGER, extra TEXT, PRIMARY KEY (tbl, row_id))")
+        // CREATE TABLE t OF type: object tables, whose rows a REF can point to
+        conn.execute("CREATE TABLE IF NOT EXISTS sqlab_object_tables (name TEXT PRIMARY KEY COLLATE NOCASE, type TEXT)")
         // before 1.3 a CREATE TYPE was stored as a broken PL/SQL object
         tryExec("DELETE FROM sqlab_objects WHERE type = 'TYPE'")
         conn.execute("CREATE TABLE IF NOT EXISTS dual (dummy VARCHAR2(1))")
@@ -388,19 +394,40 @@ class Session(val conn: SqlConnection) : SqlContext {
      */
     fun executeStatement(sigIn: List<Tok>, binds0: List<Any?>, topLevel: Boolean = false): SqlOutcome {
         if (sigIn.isEmpty()) return SqlOutcome()
+        // INSERT INTO TABLE (SELECT col FROM t WHERE …) …: rows added to one row's nested table
+        if (sigIn.size > 4 && sigIn[0].isWord("INSERT") && sigIn[1].isWord("INTO") && sigIn[2].isWord("TABLE") && sigIn[3].isOp("(")) {
+            beginIfNeeded()
+            return types.insertIntoCollection(sigIn, binds0)
+        }
         // Oracle's a.x = b.x(+) becomes LEFT JOIN … ON, which SQLite understands
         val w0 = sigIn[0].upper
         dictionary.refresh(sigIn)
         // object types: constructors, c.adr.ville, TABLE(c.tels)
         val typed = if (w0 == "SELECT" || w0 == "WITH" || w0 == "INSERT" || w0 == "UPDATE" || w0 == "DELETE" || w0 == "(" ||
             (w0 == "CREATE" && sigIn.any { it.isWord("VIEW") } && sigIn.none { it.isWord("TYPE") })) types.rewrite(sigIn) else sigIn
-        val sig0 = ForUpdate.strip(OuterJoins.rewrite(typed) { columnsOf(it) })
+        // START WITH … CONNECT BY becomes a recursive query
+        val hierarchical = ConnectBy.has(typed)
+        val sig0 = ForUpdate.strip(OuterJoins.rewrite(if (hierarchical) ConnectBy.rewrite(typed, this) else typed) { columnsOf(it) })
         val w = sig0[0].upper
+        if (hierarchical) try {
+            return executeRewritten(sig0, binds0, w)
+        } catch (e: OraException) {
+            if (!e.text.contains("integer overflow")) throw e
+            throw OraException(1436, "CONNECT BY loop in user data",
+                Lang.m("A row is its own ancestor, so the tree never ends. Fix the data, or write CONNECT BY NOCYCLE PRIOR … to stop at the loop.",
+                    "Une ligne est son propre ancêtre : l'arbre ne finit jamais. Corrigez les données, ou écrivez CONNECT BY NOCYCLE PRIOR … pour s'arrêter à la boucle."))
+        }
+        return executeRewritten(sig0, binds0, w)
+    }
+
+    private fun executeRewritten(sig0: List<Tok>, binds0: List<Any?>, w: String): SqlOutcome {
         if (w == "SELECT" || w == "WITH" || w == "INSERT" || w == "UPDATE" || w == "DELETE" || w == "(") {
             val m = FunctionMaterializer(this)
             try {
                 val (sig, binds) = m.rewrite(sig0, binds0)
-                return executeStatementInner(sig, binds)
+                val out = executeStatementInner(sig, binds)
+                if (w == "INSERT") types.finishInsert(binds0)
+                return out
             } finally {
                 m.cleanup()
             }
@@ -444,7 +471,7 @@ class Session(val conn: SqlConnection) : SqlContext {
         private set
     private val savepoints = ArrayList<String>()
 
-    private fun beginIfNeeded() {
+    internal fun beginIfNeeded() {
         if (!inTransaction) { conn.execute("BEGIN"); inTransaction = true }
     }
 
@@ -522,6 +549,7 @@ class Session(val conn: SqlConnection) : SqlContext {
                 }
                 w0 == "RENAME" -> {
                     conn.execute("ALTER TABLE ${quoteIdent(sig[1].text)} RENAME TO ${quoteIdent(sig[3].text)}")
+                    conn.execute("UPDATE sqlab_object_tables SET name = ? WHERE name = ?", listOf(sig[3].text.trim('"'), sig[1].text.trim('"')))
                     invalidateSchema(); SqlOutcome(message = "Table renamed.")
                 }
                 w0 == "SET" && w1 == "TRANSACTION" -> SqlOutcome(message = "Transaction set.")
@@ -560,7 +588,9 @@ class Session(val conn: SqlConnection) : SqlContext {
             "TABLE" -> {
                 // CREATE TABLE t OF type: one column per attribute
                 types.objectTableElements(sig)?.let { (name, elements) ->
+                    if (strict) types.checkNestedStorage(sig, elements)
                     conn.execute(buildCreateTable(name, elements))
+                    types.objectTableType(sig)?.let { conn.execute("INSERT OR REPLACE INTO sqlab_object_tables (name, type) VALUES (?, ?)", listOf(name, it)) }
                     installRounding(name)
                     invalidateSchema()
                     return SqlOutcome(message = "Table ${name.uppercase()} created.")
@@ -569,6 +599,7 @@ class Session(val conn: SqlConnection) : SqlContext {
                 if (info.asSelect) {
                     conn.execute(translator.translate(sig), binds)
                 } else {
+                    if (strict) types.checkNestedStorage(sig, info.elements)
                     conn.execute(buildCreateTable(info.name, info.elements))
                     installRounding(info.name)
                 }
@@ -608,7 +639,10 @@ class Session(val conn: SqlConnection) : SqlContext {
         val extra = ArrayList<String>()
         for (el in elements) {
             if (el.size >= 2 && el[0].isWord("CONSTRAINT") && el[1].text.lowercase().startsWith("sqlab_")) continue
-            val col = Ddl.columnOf(el)
+            // NUMBER(*,2): the * is Oracle's full precision, 38 digits
+            val col = Ddl.columnOf(el)?.let { c ->
+                if (c.typeTokens.none { it.isOp("*") }) c else c.copy(typeTokens = c.typeTokens.map { if (it.isOp("*")) it.copy(type = TokType.NUMBER, text = "38") else it })
+            }
             if (col == null) { parts += translator.translate(el); continue }
             var typeText = Ddl.join(col.typeTokens.filter { !it.isWord("BYTE", "CHAR") || it === col.typeTokens.first() })
             var rest = col.restTokens
@@ -731,6 +765,8 @@ class Session(val conn: SqlConnection) : SqlContext {
                 }
                 // triggers on the table go with it
                 conn.execute("DELETE FROM sqlab_objects WHERE type = 'TRIGGER' AND table_name = ?", listOf(name))
+                conn.execute("DELETE FROM sqlab_object_tables WHERE name = ?", listOf(name))
+                conn.execute("DELETE FROM sqlab_row_types WHERE tbl = ?", listOf(name))
                 plsql.invalidate()
                 invalidateSchema()
                 return SqlOutcome(message = "Table ${name.uppercase()} dropped.")
@@ -748,8 +784,20 @@ class Session(val conn: SqlConnection) : SqlContext {
                 plsql.invalidate()
                 return SqlOutcome(message = "${what.lowercase().replaceFirstChar { it.uppercase() }} ${name.uppercase()} dropped.")
             }
+            "PACKAGE" -> {
+                // DROP PACKAGE p removes the body too; DROP PACKAGE BODY p keeps the specification
+                val bodyOnly = sig.getOrNull(2)?.isWord("BODY") == true
+                val pkg = if (bodyOnly) sig.getOrNull(3)?.text?.trim('"') ?: throw OraException(4043, "object does not exist") else name
+                val n = conn.execute("DELETE FROM sqlab_objects WHERE name = ? AND type = 'PACKAGE BODY'", listOf("$pkg BODY")) +
+                    (if (bodyOnly) 0 else conn.execute("DELETE FROM sqlab_objects WHERE name = ? AND type = 'PACKAGE'", listOf(pkg)))
+                if (n == 0 && !ifExists) throw OraException(4043, "object ${pkg.uppercase()} does not exist")
+                plsql.invalidate()
+                return SqlOutcome(message = "Package ${if (bodyOnly) "body " else ""}${pkg.uppercase()} dropped.")
+            }
             "SYNONYM" -> return SqlOutcome(message = "Synonym dropped.")
-            "TYPE" -> return types.drop(name, sig.any { it.isWord("FORCE") }, ifExists)
+            "TYPE" -> return if (sig.getOrNull(2)?.isWord("BODY") == true)
+                types.dropBody(sig.getOrNull(3)?.text?.trim('"') ?: throw OraException(4043, "object does not exist"), false)
+            else types.drop(name, sig.any { it.isWord("FORCE") }, ifExists)
             else -> { conn.execute(translator.translate(sig)); invalidateSchema(); return SqlOutcome(message = "Statement executed.") }
         }
     }
@@ -837,7 +885,18 @@ class Session(val conn: SqlConnection) : SqlContext {
         val kept = info.elements.filter { !(it.size >= 2 && it[0].isWord("CONSTRAINT") && it[1].text.lowercase().startsWith("sqlab_")) }
         // show Oracle again where the stored SQLite differs: DEFAULT SYSDATE was saved as datetime('now','localtime')
         val sysdate = Regex("""\(?\s*datetime\s*\(\s*'now'\s*,\s*'localtime'\s*\)\s*\)?""", RegexOption.IGNORE_CASE)
-        return "CREATE TABLE ${info.name.uppercase()} (\n  " + kept.joinToString(",\n  ") { Ddl.join(it).replace("\"", "").replace(sysdate, "SYSDATE").replace(Regex("\\b(NUMBER|VARCHAR2|VARCHAR|CHAR|NCHAR|NVARCHAR2|DECIMAL|NUMERIC|FLOAT|TIMESTAMP)\\s+\\(", RegexOption.IGNORE_CASE)) { m -> m.groupValues[1] + "(" } } + "\n);"
+        // nested-table columns need their storage clause to run again in Oracle
+        val nested = info.columns.filter { types.get(it.typeName)?.kind == "TABLE" }
+            .joinToString("") { "\nNESTED TABLE ${it.name.lowercase()} STORE AS ${info.name.lowercase()}_${it.name.lowercase()}_nt" }
+        // an object table is written CREATE TABLE t OF type again, with the constraints it added
+        types.objectTables()[info.name.uppercase()]?.let { type ->
+            val extras = kept.mapNotNull { el ->
+                val col = Ddl.columnOf(el) ?: return@mapNotNull Ddl.join(el).replace("\"", "")
+                if (col.restTokens.isEmpty()) null else (col.name + " " + Ddl.join(col.restTokens)).replace("\"", "")
+            }
+            return "CREATE TABLE ${info.name.uppercase()} OF $type" + (if (extras.isEmpty()) "" else " (\n  " + extras.joinToString(",\n  ") + "\n)") + nested + ";"
+        }
+        return "CREATE TABLE ${info.name.uppercase()} (\n  " + kept.joinToString(",\n  ") { Ddl.join(it).replace("\"", "").replace(sysdate, "SYSDATE").replace(Regex("\\b(NUMBER|VARCHAR2|VARCHAR|CHAR|NCHAR|NVARCHAR2|DECIMAL|NUMERIC|FLOAT|TIMESTAMP)\\s+\\(", RegexOption.IGNORE_CASE)) { m -> m.groupValues[1] + "(" } } + "\n)" + nested + ";"
     }
 }
 

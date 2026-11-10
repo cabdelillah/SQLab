@@ -142,7 +142,8 @@ class SqlabEngine(db: dynamic) {
                             is AnonymousUnit -> checker.checkBlock(unit.block)
                             is CreateSubprogramUnit -> checker.checkSubprogram(unit.sub)
                             is CreateTriggerUnit -> if (session.columnsOf(unit.header.table) != null) checker.checkTrigger(unit.header, unit.block) else null
-                            null -> null
+                            // a package or a type body is checked when it is run
+                            else -> null
                         }
                         problem?.let { add(u.startLine + (it.line ?: 1) - 1, true, it.oraMessage, it.hint) }
                     }

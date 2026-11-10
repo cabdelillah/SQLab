@@ -42,8 +42,11 @@ class Scope(val parent: Scope?, val label: String? = null) {
     val cursors: MutableMap<String, CursorDef> = LinkedHashMap()
     val exceptions = HashMap<String, ExcDef>()
     val subs = HashMap<String, Pair<Subprogram, Scope>>()
+    /** TYPE … IS RECORD / TABLE OF … declared here. */
+    val types = HashMap<String, TypeDef>()
     var trigger: TriggerCtx? = null
 
+    fun findType(n: String): TypeDef? = types[n] ?: parent?.findType(n)
     fun findVar(n: String): Var? = vars[n] ?: parent?.findVar(n)
     fun findCursor(n: String): CursorDef? = cursors[n] ?: parent?.findCursor(n)
     fun findException(n: String): ExcDef? = exceptions[n] ?: parent?.findException(n)
@@ -91,7 +94,52 @@ class PlsqlRuntime(private val session: Session) {
     private val subCache = HashMap<String, Subprogram>()
     private var triggerCache: List<TriggerDef>? = null
 
-    fun invalidate() { subCache.clear(); triggerCache = null }
+    /** The methods of each type body, parsed once. */
+    private val bodyCache = HashMap<String, List<MethodDef>>()
+
+    /** A package in use: its variables keep their values for the session, like Oracle's package state. */
+    private class PackageState(val scope: Scope, val public: Set<String>)
+    private val packages = HashMap<String, PackageState>()
+    private var packageSpecs: Map<String, CreatePackageUnit>? = null
+
+    fun invalidate() { subCache.clear(); triggerCache = null; bodyCache.clear(); packages.clear(); packageSpecs = null }
+
+    /** The specification of every valid package, by upper-case name. */
+    private fun specs(): Map<String, CreatePackageUnit> = packageSpecs ?: conn.query("SELECT upper(name), source FROM sqlab_objects WHERE type = 'PACKAGE' AND status <> 'INVALID'").rows.mapNotNull { r ->
+        (try { Parser(r[1].toString()).parseUnit() } catch (_: OraException) { null } as? CreatePackageUnit)?.let { r[0].toString() to it }
+    }.toMap().also { packageSpecs = it }
+
+    fun isPackage(name: String) = name in specs()
+
+    /** What a package announces under [member]: FUNCTION, PROCEDURE, or OTHER (a variable, a type…); null when it has no such member. */
+    fun packageMember(pkg: String, member: String): String? = specs()[pkg]?.decls?.firstOrNull { it.name == member }?.let { d ->
+        when (d) { is SubprogramSpec -> if (d.isFunction) "FUNCTION" else "PROCEDURE"; is SubprogramDecl -> if (d.sub.isFunction) "FUNCTION" else "PROCEDURE"; else -> "OTHER" }
+    }
+
+    /** PKG.FUNC for every function a package announces: SQL may call them. */
+    fun packageFunctionNames(): Set<String> = specs().flatMap { (p, u) -> u.decls.filterIsInstance<SubprogramSpec>().filter { it.isFunction }.map { "$p.${it.name}" } }.toSet()
+
+    private fun packageState(name: String): PackageState? {
+        packages[name]?.let { return it }
+        val spec = specs()[name] ?: run {
+            if (conn.query("SELECT 1 FROM sqlab_objects WHERE name = ? AND type = 'PACKAGE'", listOf(name)).rows.isNotEmpty())
+                throw OraException(4063, "package \"SQLAB.$name\" has errors", "Fix the package and create it again (SHOW ERRORS lists its errors).")
+            return null
+        }
+        val bodyRow = conn.query("SELECT source, status FROM sqlab_objects WHERE name = ? AND type = 'PACKAGE BODY'", listOf("$name BODY")).rows.firstOrNull()
+        if (bodyRow?.get(1) == "INVALID") throw OraException(4063, "package body \"SQLAB.$name\" has errors", "Fix the package body and create it again (SHOW ERRORS lists its errors).")
+        val body = bodyRow?.let { Parser(it[0].toString()).parseUnit() as? CreatePackageUnit }
+        val scope = Scope(globals)
+        val state = PackageState(scope, spec.decls.map { it.name }.toSet())
+        packages[name] = state
+        try {
+            declare(spec.decls, scope)
+            if (body != null) { declare(body.decls, scope); body.init?.let { execBlock(it, scope) } }
+        } catch (e: Exception) { packages.remove(name); throw e }
+        return state
+    }
+
+    private fun pkg(name: String): Scope? = if (name in specs() || name in packages) packageState(name)?.scope else null
 
     /** Set while debugging; null in normal runs, where frames are not kept. */
     var tracer: Tracer? = null
@@ -145,6 +193,48 @@ class PlsqlRuntime(private val session: Session) {
                 invalidate()
                 compiledMessage(kind, sub.name, problem)
             }
+            is CreatePackageUnit -> {
+                val kind = if (unit.body) "PACKAGE BODY" else "PACKAGE"
+                val key = if (unit.body) unit.name + " BODY" else unit.name
+                val exists = conn.query("SELECT type FROM sqlab_objects WHERE name = ?", listOf(key)).rows.firstOrNull()
+                if (exists != null && !unit.orReplace) throw OraException(955, "name is already used by an existing object",
+                    "Use CREATE OR REPLACE ${kind} to change it.")
+                var problem: OraException? = null
+                var decls = unit.decls
+                if (unit.body) {
+                    val spec = specs()[unit.name] ?: throw OraException(304, "cannot compile body of '${unit.name}' without its specification",
+                        "Create the package first: CREATE PACKAGE ${unit.name.lowercase()} AS … END; It lists what the package offers; the body holds the code.", prefix = "PLS")
+                    problem = spec.decls.filterIsInstance<SubprogramSpec>().firstOrNull { sp -> unit.decls.none { it is SubprogramDecl && it.name == sp.name } }?.let { sp ->
+                        OraException(323, "subprogram or cursor '${sp.name}' is declared in a package specification and must be defined in the package body",
+                            "The package announces ${sp.name}; write its code in the body.", 1, "PLS")
+                    }
+                    decls = spec.decls.filter { d -> d !is SubprogramSpec } + unit.decls
+                }
+                if (problem == null) problem = Checker(session, this).checkPackage(unit.name, decls, unit.init,
+                    if (unit.body) specs()[unit.name]!!.decls.filterIsInstance<SubprogramSpec>() else emptyList())
+                save(key, kind, null, text, problem)
+                invalidate()
+                compiledMessage(kind, unit.name, problem)
+            }
+            is CreateTypeBodyUnit -> {
+                val type = session.types.get(unit.type)?.takeIf { it.kind == "OBJECT" }
+                    ?: throw OraException(201, "identifier '${unit.type}' must be declared",
+                        "A type body gives the code of a type's methods: create the type ${unit.type} first, with its MEMBER FUNCTION / MEMBER PROCEDURE lines.", prefix = "PLS")
+                if (type.body != null && !unit.orReplace) throw OraException(955, "name is already used by an existing object",
+                    "Use CREATE OR REPLACE TYPE BODY to change it.")
+                var problem: OraException? = unit.methods.firstOrNull { m -> type.methods.none { it.name == m.sub.name } }?.let { m ->
+                    OraException(539, "subprogram '${m.sub.name}' is declared in an object type body and must be defined in the object type specification",
+                        "Announce it in CREATE TYPE ${type.name.lowercase()} first: MEMBER ${if (m.sub.isFunction) "FUNCTION" else "PROCEDURE"} ${m.sub.name.lowercase()}…", m.sub.line, "PLS")
+                }
+                if (problem == null) problem = type.methods.firstOrNull { sm -> unit.methods.none { it.sub.name == sm.name } }?.let { sm ->
+                    OraException(538, "subprogram or cursor '${sm.name}' is declared in an object type specification and must be defined in the object type body",
+                        "The type announces ${sm.name}; write its code in this body too.", 1, "PLS")
+                }
+                if (problem == null) problem = Checker(session, this).checkTypeBody(
+                    type.attributes.map { it.first }, session.types.lineage(type.name).flatMap { t -> t.methods.map { it.name } }.toSet(), unit.methods)
+                if (problem == null) session.types.setBody(type.name, text)
+                compiledMessage("TYPE BODY", type.name, problem)
+            }
             is CreateTriggerUnit -> {
                 val h = unit.header
                 if (session.columnsOf(h.table) == null) throw OraException(942, "table or view does not exist",
@@ -162,6 +252,7 @@ class PlsqlRuntime(private val session: Session) {
 
     private fun compiledMessage(kind: String, name: String, problem: OraException?): String {
         val label = kind.lowercase().replaceFirstChar { it.uppercase() }
+        val name = name.removeSuffix(" BODY")
         if (problem == null) return "$label ${name.uppercase()} compiled"
         val line = (problem.line ?: 1) + unitLineOffset
         log?.add(LogLine(LogKind.ERROR, "LINE/COL  ERROR\n$line/1     ${problem.oraMessage}", line, problem.hint))
@@ -173,8 +264,11 @@ class PlsqlRuntime(private val session: Session) {
         var i = 1
         if (sig.getOrNull(1)?.isWord("OR") == true) i = 3
         while (sig.getOrNull(i)?.isWord("EDITIONABLE", "NONEDITIONABLE") == true) i++
-        val kind = sig.getOrNull(i)?.upper ?: "PROCEDURE"
-        val name = sig.getOrNull(i + 1)?.text?.uppercase() ?: "UNKNOWN"
+        var kind = sig.getOrNull(i)?.upper ?: "PROCEDURE"
+        var name = sig.getOrNull(i + 1)?.text?.uppercase() ?: "UNKNOWN"
+        // a type body isn't kept when it has errors; a package body is kept under its own name
+        if (kind == "TYPE") throw compileError(e)
+        if (kind == "PACKAGE" && name == "BODY") { kind = "PACKAGE BODY"; name = (sig.getOrNull(i + 2)?.text?.uppercase() ?: "UNKNOWN") + " BODY" }
         var table: String? = null
         if (kind == "TRIGGER") table = sig.indexOfFirst { it.isWord("ON") }.let { if (it >= 0) sig.getOrNull(it + 1)?.text else null }
         save(name, kind, table, text, e)
@@ -266,7 +360,7 @@ class PlsqlRuntime(private val session: Session) {
     private fun matches(name: String, r: PlsqlRaise, scope: Scope): Boolean {
         if (name == "OTHERS") return true
         val simple = name.substringAfterLast('.')
-        val user = scope.findException(simple)
+        val user = scope.findException(simple) ?: if ('.' in name) pkg(name.substringBefore('.'))?.findException(simple) else null
         if (user != null) {
             if (r.exc === user) return true
             val code = user.code
@@ -282,7 +376,10 @@ class PlsqlRuntime(private val session: Session) {
             when (d) {
                 is VarDecl -> {
                     val type = resolveType(d.type, scope, d.line)
-                    var v: Any? = if (type.kind == Kind.RECORD) PlRecord(LinkedHashMap<String, Any?>().also { m -> type.fields?.forEach { m[it] = null } }) else null
+                    val coll = type.def as? CollectionDef
+                    // an associative array is ready to use; a nested table or a VARRAY is NULL until it is built
+                    var v: Any? = if (type.kind == Kind.RECORD) newRecord(type, scope)
+                        else if (coll?.kind == "ASSOC") PlCollection(null, assoc = true, stringKeys = coll.stringKeys) else null
                     if (d.init != null) v = PlValues.coerce(eval(d.init, scope), type, d.name)
                     if (d.notNull && v == null) throw PlsqlRaise(OracleErrors.valueError("NULL value assigned to NOT NULL variable"), null, d.line)
                     scope.vars[d.name] = Var(d.name, type, v, d.constant, d.notNull)
@@ -294,14 +391,23 @@ class PlsqlRuntime(private val session: Session) {
                     e.code = d.code
                 }
                 is SubprogramDecl -> scope.subs[d.sub.name] = d.sub to scope
+                is TypeDecl -> scope.types[d.name] = d.def
+                is SubprogramSpec -> {}
             }
         }
     }
 
     fun resolveType(t: TypeRef, scope: Scope, line: Int): PlType = when (t) {
-        is TypeRef.Named -> PlType.named(t.base, t.args)
+        is TypeRef.Named -> when (val def = typeDef(t.base, scope)) {
+            is RecordDef -> PlType(Kind.RECORD, t.base, fields = def.fields.map { it.name }, def = def)
+            is CollectionDef -> PlType(Kind.ANY, t.base, def = def)
+            is AliasDef -> resolveType(def.type, scope, line)
+            null -> PlType.named(t.base, t.args)
+        }
         is TypeRef.Anchored -> {
-            if (t.parts.size == 1) {
+            val packaged = if (t.parts.size == 2 && scope.findVar(t.parts[0]) == null) pkg(t.parts[0])?.vars?.get(t.parts[1]) else null
+            if (packaged != null) packaged.type
+            else if (t.parts.size == 1) {
                 scope.findVar(t.parts[0])?.type ?: throw PlsqlRaise(OracleErrors.notDeclared(t.parts[0]), null, line)
             } else {
                 val table = t.parts[t.parts.size - 2]
@@ -327,6 +433,28 @@ class PlsqlRuntime(private val session: Session) {
             PlType(Kind.RECORD, "${t.name}%ROWTYPE", fields = fields)
         }
     }
+
+    /** A type declared in the block, or package.type. */
+    private fun typeDef(name: String, scope: Scope): TypeDef? =
+        if ('.' in name) pkg(name.substringBefore('.'))?.types?.get(name.substringAfter('.')) else scope.findType(name)
+
+    private fun newRecord(type: PlType, scope: Scope): PlRecord {
+        val def = type.def as? RecordDef
+        return PlRecord(LinkedHashMap<String, Any?>().also { m ->
+            if (def == null) type.fields?.forEach { m[it] = null }
+            else def.fields.forEach { f ->
+                val ft = resolveType(f.type, scope, 0)
+                m[f.name] = when {
+                    f.default != null -> PlValues.coerce(eval(f.default, scope), ft, f.name)
+                    ft.kind == Kind.RECORD -> newRecord(ft, scope)
+                    (ft.def as? CollectionDef)?.kind == "ASSOC" -> PlCollection(null, assoc = true, stringKeys = (ft.def as CollectionDef).stringKeys)
+                    else -> null
+                }
+            }
+        })
+    }
+
+    private fun isCollectionType(t: PlType) = t.def is CollectionDef || session.types.get(t.name)?.isCollection == true
 
     private fun cursorColumns(c: CursorDef, scope: Scope): List<String> {
         // run with NULL parameters just to learn the column names
@@ -411,6 +539,22 @@ class PlsqlRuntime(private val session: Session) {
                 c.state.open = false
             }
             is SqlStmt -> execSql(s, scope)
+            is IndexAssignStmt -> assignElement(s, scope)
+            is MemberCallStmt -> eval(s.call, scope)
+            is ForAllStmt -> {
+                val lo = PlValues.toNumber(eval(s.lo, scope)) ?: throw PlsqlRaise(OracleErrors.valueError("FORALL bound is NULL"), null, s.line)
+                val hi = PlValues.toNumber(eval(s.hi, scope)) ?: throw PlsqlRaise(OracleErrors.valueError("FORALL bound is NULL"), null, s.line)
+                val inner = Scope(scope)
+                val v = Var(s.variable, PlType.INTEGER, null, false, readOnlyReason = "FORALL index")
+                inner.vars[s.variable] = v
+                var total = 0
+                for (k in PlValues.roundTo(lo, 0).toLong()..PlValues.roundTo(hi, 0).toLong()) {
+                    v.value = k.toDouble()
+                    execSql(SqlStmt(s.sql, null, s.line), inner)
+                    total += sqlRowcount
+                }
+                sqlRowcount = total; sqlFound = total > 0
+            }
             is ExecImmediateStmt -> execImmediate(s, scope)
             is BlockStmt -> execBlock(s.block, scope)
         }
@@ -450,7 +594,7 @@ class PlsqlRuntime(private val session: Session) {
             throw PlsqlRaise(e, null, s.line)
         }
         val simple = s.name.substringAfterLast('.')
-        val user = scope.findException(simple)
+        val user = scope.findException(simple) ?: if ('.' in s.name) pkg(s.name.substringBefore('.'))?.findException(simple) else null
         if (user != null) {
             val code = user.code
             val err = if (code != null) OraException(if (code < 0) -code else code, "User-Defined Exception")
@@ -493,9 +637,8 @@ class PlsqlRuntime(private val session: Session) {
             rec.fields[field] = PlValues.toSql(PlValues.coerce(value, PlType.fromDeclared(colType?.toString() ?: ""), ":NEW.$field"))
             return
         }
-        val v = lookupVarForAssign(parts, scope, line)
-        if (v.second == null) {
-            val variable = v.first
+        val (variable, path) = assignTarget(parts, scope, line)
+        if (path.isEmpty()) {
             if (variable.constant) throw PlsqlRaise(OraException(363, "expression '${variable.name}' cannot be used as an assignment target",
                 "${variable.name} is a CONSTANT.", prefix = "PLS"), null, line)
             if (variable.readOnlyReason != null) throw PlsqlRaise(OraException(363, "expression '${variable.name}' cannot be used as an assignment target",
@@ -503,23 +646,187 @@ class PlsqlRuntime(private val session: Session) {
             val nv = PlValues.coerce(value, variable.type, variable.name)
             if (variable.notNull && nv == null) throw PlsqlRaise(OracleErrors.valueError("NULL value assigned to NOT NULL variable"), null, line)
             variable.value = nv
-        } else {
-            val rec = v.first.value as? PlRecord ?: throw PlsqlRaise(OracleErrors.notDeclared(parts.joinToString(".")), null, line)
-            if (v.first.readOnlyReason != null) throw PlsqlRaise(OraException(363, "expression '${parts.joinToString(".")}' cannot be used as an assignment target", prefix = "PLS"), null, line)
-            val f = v.second!!
-            if (!rec.fields.containsKey(f)) throw PlsqlRaise(OraException(302, "component '$f' must be declared",
-                "The record ${v.first.name} has no field $f.", prefix = "PLS"), null, line)
-            rec.fields[f] = if (value is Long) value.toDouble() else value
+            return
+        }
+        // rec.field := x, obj.adr.ville := x
+        if (variable.readOnlyReason != null) throw PlsqlRaise(OraException(363, "expression '${parts.joinToString(".")}' cannot be used as an assignment target", prefix = "PLS"), null, line)
+        if (variable.value == null && session.types.get(variable.type.name) != null) throw PlsqlRaise(OraException(6530, "Reference to uninitialized composite",
+            "${variable.name} is still NULL. Give it a value first: ${variable.name.lowercase()} := ${variable.type.name.lowercase()}(…);"), null, line)
+        var rec = variable.value as? PlRecord ?: throw PlsqlRaise(OracleErrors.notDeclared(parts.joinToString(".")), null, line)
+        for (f in path.dropLast(1)) rec = PlValues.fromSql(rec.fields[f]) as? PlRecord
+            ?: throw PlsqlRaise(OraException(302, "component '$f' must be declared", prefix = "PLS"), null, line)
+        val f = path.last()
+        if (!rec.fields.containsKey(f)) throw PlsqlRaise(OraException(302, "component '$f' must be declared",
+            "${variable.name} has no field $f. Fields: ${rec.fields.keys.joinToString(", ")}.", prefix = "PLS"), null, line)
+        rec.fields[f] = storable(value)
+    }
+
+    /** A value kept in a record field or a collection element: its own copy when it is a record, an object or a collection. */
+    private fun storable(v: Any?): Any? = when (v) { is Long -> v.toDouble(); is PlRecord -> v.copy(); is PlCollection -> v.copy(); else -> v }
+
+    /** The variable an assignment changes and, for rec.field or obj.a.b, the fields below it. */
+    private fun assignTarget(parts: List<String>, scope: Scope, line: Int): Pair<Var, List<String>> {
+        if (parts.size == 1) return (scope.findVar(parts[0]) ?: throw PlsqlRaise(OracleErrors.notDeclared(parts[0]), null, line)) to emptyList()
+        // label.var, rec.field, or package.variable
+        scope.findLabel(parts[0])?.let { ls -> ls.vars[parts[1]]?.let { return it to parts.drop(2) } }
+        scope.findVar(parts[0])?.let { return it to parts.drop(1) }
+        pkg(parts[0])?.vars?.get(parts[1])?.let { return it to parts.drop(2) }
+        throw PlsqlRaise(OracleErrors.notDeclared(parts.joinToString(".")), null, line)
+    }
+
+    // ================================================================== collections
+
+    private val notAnAttribute = Any()
+    private val notAVariable = Any()
+    private val collectionMethods = setOf("COUNT", "FIRST", "LAST", "LIMIT", "EXISTS", "NEXT", "PRIOR", "EXTEND", "TRIM", "DELETE")
+
+    private fun uninitialized(line: Int): Nothing = throw PlsqlRaise(OraException(6531, "Reference to uninitialized collection",
+        "The collection is still NULL. Build it first with its type's name: v := my_type(); then EXTEND it, or give the values: my_type(1, 2, 3)."), null, line)
+
+    private fun keyOf(c: PlCollection, v: Any?, line: Int): Any {
+        if (v == null) throw PlsqlRaise(OraException(6502, "PL/SQL: numeric or value error: NULL index table key value"), null, line)
+        return if (c.stringKeys) PlValues.toText(v)!! else PlValues.roundTo(PlValues.toNumber(v)!!, 0).toLong()
+    }
+
+    private fun out(k: Any?): Any? = if (k is Long) k.toDouble() else k
+
+    /** Why v(k) can't be read or written: beyond the last element, outside the limits, or deleted. */
+    private fun missing(c: PlCollection, k: Any, line: Int): Nothing {
+        if (c.assoc) throw PlsqlRaise(OraException(1403, "no data found", "The associative array has no element at index $k. Check it with v.EXISTS($k) first."), null, line)
+        val n = k as? Long ?: 0L
+        if (n < 1 || (c.limit != null && n > c.limit)) throw PlsqlRaise(OraException(6532, "Subscript outside of limit",
+            "Index $n is outside the collection's limits" + (c.limit?.let { " (1 to $it)." } ?: " (it starts at 1).")), null, line)
+        if (n > c.last()) throw PlsqlRaise(OraException(6533, "Subscript beyond count",
+            "The collection has ${c.last()} element(s), and index $n was used. Call v.EXTEND; to add an element before filling it."), null, line)
+        throw PlsqlRaise(OraException(1403, "no data found", "The element at index $n was deleted."), null, line)
+    }
+
+    private fun collectionAttr(c: PlCollection, attr: String): Any? = when (attr) {
+        "COUNT" -> c.items.size.toDouble()
+        "FIRST" -> out(c.keys().firstOrNull())
+        "LAST" -> out(c.keys().lastOrNull())
+        "LIMIT" -> c.limit?.toDouble()
+        else -> notAnAttribute
+    }
+
+    /** v.EXISTS(i), v.NEXT(i), v.PRIOR(i), and COUNT / FIRST / LAST written with parentheses. */
+    private fun collectionFunction(c: PlCollection, name: String, args: List<Any?>, line: Int): Any? {
+        when (name) {
+            "EXISTS" -> return args.firstOrNull()?.let { c.items.containsKey(keyOf(c, it, line)) } ?: false
+            "NEXT", "PRIOR" -> {
+                val k = keyOf(c, args.firstOrNull(), line)
+                val keys = c.keys()
+                fun cmp(a: Any, b: Any) = if (a is Long && b is Long) a.compareTo(b) else a.toString().compareTo(b.toString())
+                return out(if (name == "NEXT") keys.firstOrNull { cmp(it, k) > 0 } else keys.lastOrNull { cmp(it, k) < 0 })
+            }
+        }
+        val v = collectionAttr(c, name)
+        if (v === notAnAttribute) throw PlsqlRaise(OraException(302, "component '$name' must be declared",
+            "A collection has COUNT, FIRST, LAST, LIMIT, EXISTS(i), NEXT(i), PRIOR(i), and the procedures EXTEND, TRIM and DELETE.", prefix = "PLS"), null, line)
+        return v
+    }
+
+    /** v.EXTEND, v.TRIM, v.DELETE. */
+    private fun collectionProcedure(c: PlCollection, name: String, args: List<Any?>, line: Int) {
+        fun count(k: Int, default: Long) = args.getOrNull(k)?.let { PlValues.roundTo(PlValues.toNumber(it)!!, 0).toLong() } ?: default
+        when (name) {
+            "EXTEND" -> {
+                if (c.assoc) throw PlsqlRaise(OraException(306, "wrong number or types of arguments in call to 'EXTEND'",
+                    "An associative array (INDEX BY) grows by itself: just assign v(i) := value.", prefix = "PLS"), null, line)
+                val n = count(0, 1)
+                val model = args.getOrNull(1)?.let { c.items[keyOf(c, it, line)] }
+                if (c.limit != null && c.last() + n > c.limit) throw PlsqlRaise(OraException(6532, "Subscript outside of limit",
+                    "This VARRAY holds at most ${c.limit} elements."), null, line)
+                repeat(n.toInt()) { c.append(storable(model)) }
+            }
+            "TRIM" -> {
+                val n = count(0, 1)
+                if (n > c.items.size) throw PlsqlRaise(OraException(6533, "Subscript beyond count", "TRIM($n) removes more elements than the collection has (${c.items.size})."), null, line)
+                repeat(n.toInt()) { c.items.remove(c.keys().last()) }
+            }
+            "DELETE" -> when (args.size) {
+                0 -> c.items.clear()
+                1 -> c.items.remove(keyOf(c, args[0], line))
+                else -> { val lo = keyOf(c, args[0], line); val hi = keyOf(c, args[1], line)
+                    c.keys().filter { k -> if (k is Long && lo is Long && hi is Long) k in lo..hi else k.toString() >= lo.toString() && k.toString() <= hi.toString() }.forEach { c.items.remove(it) } }
+            }
+            else -> throw PlsqlRaise(OraException(302, "component '$name' must be declared", "As statements, a collection has EXTEND, TRIM and DELETE.", prefix = "PLS"), null, line)
         }
     }
 
-    /** Returns the variable and, for rec.field, the field name. */
-    private fun lookupVarForAssign(parts: List<String>, scope: Scope, line: Int): Pair<Var, String?> {
-        if (parts.size == 1) return (scope.findVar(parts[0]) ?: throw PlsqlRaise(OracleErrors.notDeclared(parts[0]), null, line)) to null
-        // label.var or rec.field
-        scope.findLabel(parts[0])?.let { ls -> ls.vars[parts[1]]?.let { return it to parts.getOrNull(2) } }
-        val v = scope.findVar(parts[0]) ?: throw PlsqlRaise(OracleErrors.notDeclared(parts.joinToString(".")), null, line)
-        return v to parts[1]
+    /** The variable behind a dotted name (v, rec.field, package.variable), or null. */
+    private fun variableOf(parts: List<String>, scope: Scope): Pair<Var, List<String>>? {
+        scope.findVar(parts[0])?.let { return it to parts.drop(1) }
+        if (parts.size >= 2 && scope.findLabel(parts[0]) == null) pkg(parts[0])?.vars?.get(parts[1])?.let { return it to parts.drop(2) }
+        return null
+    }
+
+    /** The value a dotted name stands for when it starts with a variable; [notAVariable] otherwise. */
+    private fun valueOf(parts: List<String>, scope: Scope): Any? {
+        val (v, path) = variableOf(parts, scope) ?: return notAVariable
+        var cur: Any? = v.value
+        for (f in path) {
+            val rec = cur as? PlRecord ?: return notAVariable
+            if (!rec.fields.containsKey(f)) return notAVariable
+            cur = PlValues.fromSql(rec.fields[f])
+        }
+        return cur
+    }
+
+    /** v(i) := x  and  v(i).field := x */
+    private fun assignElement(s: IndexAssignStmt, scope: Scope) {
+        val target = variableOf(s.target.parts, scope) ?: throw PlsqlRaise(OracleErrors.notDeclared(s.target.full), null, s.line)
+        val c = when (val whole = valueOf(s.target.parts, scope)) {
+            is PlCollection -> whole
+            null -> uninitialized(s.line)
+            else -> throw PlsqlRaise(OraException(308, "this construct is not allowed as the origin of an assignment",
+                "${s.target.full} isn't a collection, so it has no elements.", prefix = "PLS"), null, s.line)
+        }
+        val k = keyOf(c, eval(s.index, scope), s.line)
+        val elemType = (target.first.type.def as? CollectionDef)?.takeIf { target.second.isEmpty() }?.let { resolveType(it.element, scope, s.line) }
+        val value = eval(s.value, scope)
+        if (s.path.isEmpty()) {
+            if (!c.assoc && !c.items.containsKey(k)) missing(c, k, s.line)
+            c.items[k] = storable(if (elemType != null && elemType.kind != Kind.RECORD) PlValues.coerce(value, elemType, s.target.full) else value)
+            return
+        }
+        var rec = c.items[k] as? PlRecord
+        if (rec == null) {
+            if (!c.assoc && !c.items.containsKey(k)) missing(c, k, s.line)
+            // the first field written creates the record
+            rec = if (elemType?.kind == Kind.RECORD) newRecord(elemType, scope) else throw PlsqlRaise(OraException(6530, "Reference to uninitialized composite",
+                "Element $k is NULL. Assign it a whole value first."), null, s.line)
+            c.items[k] = rec
+        }
+        for (f in s.path.dropLast(1)) rec = PlValues.fromSql(rec!!.fields[f]) as? PlRecord
+            ?: throw PlsqlRaise(OraException(302, "component '$f' must be declared", prefix = "PLS"), null, s.line)
+        val f = s.path.last()
+        if (!rec!!.fields.containsKey(f)) throw PlsqlRaise(OraException(302, "component '$f' must be declared",
+            "The element has no field $f. Fields: ${rec.fields.keys.joinToString(", ")}.", prefix = "PLS"), null, s.line)
+        rec.fields[f] = storable(value)
+    }
+
+    /** An empty collection of the kind [v] holds, for BULK COLLECT. */
+    private fun newCollectionFor(v: Var, line: Int): PlCollection {
+        (v.type.def as? CollectionDef)?.let { return PlCollection(null, it.kind == "ASSOC", it.limit, it.stringKeys) }
+        session.types.get(v.type.name)?.takeIf { it.isCollection }?.let { return PlCollection(it.name, limit = it.limit) }
+        throw PlsqlRaise(OraException(497, "cannot mix between single row and multi-row (BULK) in INTO list",
+            "BULK COLLECT INTO fills collections: declare ${v.name} with a type made by TYPE … IS TABLE OF ….", prefix = "PLS"), null, line)
+    }
+
+    /** BULK COLLECT INTO: one collection per column, or one collection of rows. */
+    private fun bulkInto(targets: List<NameRef>, columns: List<String>, rows: List<List<Any?>>, scope: Scope, line: Int) {
+        val vars = targets.map { t -> (variableOf(t.parts, scope)?.takeIf { it.second.isEmpty() }?.first ?: throw PlsqlRaise(OracleErrors.notDeclared(t.full), null, line)) }
+        if (vars.size != 1 && vars.size != columns.size) throw PlsqlRaise(OraException(if (vars.size < columns.size) 913 else 947,
+            if (vars.size < columns.size) "too many values" else "not enough values",
+            "The query returns ${columns.size} column(s) but INTO lists ${vars.size} collection(s)."), null, line)
+        val asRows = vars.size == 1 && columns.size > 1
+        vars.forEachIndexed { n, v ->
+            val c = newCollectionFor(v, line)
+            for (row in rows) c.append(if (asRows) PlRecord(LinkedHashMap<String, Any?>().also { m -> columns.forEachIndexed { i, col -> m[col] = PlValues.fromSql(row[i]) } })
+                else PlValues.fromSql(row[n]))
+            v.value = c
+        }
     }
 
     // ================================================================== expressions
@@ -574,6 +881,21 @@ class PlsqlRuntime(private val session: Session) {
             result
         }
         is AttrExpr -> evalAttr(e, scope)
+        is Member -> {
+            val args = e.args?.map { eval(it.expr, scope) }
+            when (val base = eval(e.base, scope)) {
+                null -> null
+                is PlCollection -> collectionFunction(base, e.name, args ?: emptyList(), e.line)
+                is PlRecord -> when {
+                    args == null && base.fields.containsKey(e.name) -> PlValues.fromSql(base.fields[e.name])
+                    base.typeName != null && session.types.findMethod(base.typeName, e.name) != null ->
+                        invokeMethod(base.typeName, e.name, base, CallExpr(listOf(e.name), e.args ?: emptyList(), e.line), scope)
+                    else -> throw PlsqlRaise(OraException(302, "component '${e.name}' must be declared",
+                        "Fields: ${base.fields.keys.joinToString(", ")}.", prefix = "PLS"), null, e.line)
+                }
+                else -> throw PlsqlRaise(OraException(302, "component '${e.name}' must be declared", prefix = "PLS"), null, e.line)
+            }
+        }
     }
 
     private fun cmp3(a: Any?, b: Any?, test: (Int) -> Boolean): Boolean? =
@@ -661,14 +983,33 @@ class PlsqlRuntime(private val session: Session) {
         // label.var
         scope.findLabel(parts[0])?.let { ls -> ls.vars[parts[1]]?.let { v -> return fieldOf(v.value, parts.drop(2), e) } }
         val v = scope.findVar(parts[0])
-        if (v != null) return fieldOf(v.value, parts.drop(1), e)
-        // a parameterless call to a qualified function (pkg.f) isn't supported
+        if (v != null) {
+            // v.attribute, or a method called without parentheses
+            try { return fieldOf(v.value, parts.drop(1), e) }
+            catch (r: PlsqlRaise) {
+                val m = methodTarget(parts, scope) ?: throw r
+                return invokeMethod(m.first, m.second, m.third, CallExpr(parts, emptyList(), e.line), scope)
+            }
+        }
+        methodTarget(parts, scope)?.let { m -> return invokeMethod(m.first, m.second, m.third, CallExpr(parts, emptyList(), e.line), scope) }
+        // package.variable, package.constant, or a package function without arguments
+        pkg(parts[0])?.let { ps ->
+            ps.vars[parts[1]]?.let { pv -> return fieldOf(pv.value, parts.drop(2), e) }
+            if (parts.size == 2 && ps.subs[parts[1]] != null) return callFunction(CallExpr(parts, emptyList(), e.line), scope)
+            throw PlsqlRaise(OraException(302, "component '${parts[1]}' must be declared", "The package ${parts[0]} has no ${parts[1]}.", prefix = "PLS"), null, e.line)
+        }
         throw PlsqlRaise(OracleErrors.notDeclared(parts.joinToString(".")), null, e.line)
     }
 
     private fun fieldOf(value: Any?, path: List<String>, e: NameRef): Any? {
         var cur = value
         for (f in path) {
+            if (cur is PlCollection) {
+                val a = collectionAttr(cur, f)
+                if (a !== notAnAttribute) { cur = a; continue }
+            }
+            // an attribute of a NULL object is NULL; COUNT of a collection that was never built is an error
+            if (cur == null) { if (f in collectionMethods) uninitialized(e.line); return null }
             val rec = cur as? PlRecord ?: throw PlsqlRaise(OraException(302, "component '$f' must be declared", prefix = "PLS"), null, e.line)
             if (!rec.fields.containsKey(f)) throw PlsqlRaise(OraException(302, "component '$f' must be declared",
                 "This record has no field $f. Fields: ${rec.fields.keys.joinToString(", ")}.", prefix = "PLS"), null, e.line)
@@ -690,6 +1031,7 @@ class PlsqlRuntime(private val session: Session) {
         }
         // function without arguments
         if (scope.findSub(w) != null || storedSub(w) != null) return callFunction(CallExpr(listOf(w), emptyList(), line), scope)
+        methodTarget(listOf(w), scope)?.let { m -> return invokeMethod(m.first, m.second, m.third, CallExpr(listOf(w), emptyList(), line), scope) }
         throw PlsqlRaise(OracleErrors.notDeclared(w), null, line)
     }
 
@@ -734,6 +1076,20 @@ class PlsqlRuntime(private val session: Session) {
     }
 
     private fun findCallable(parts: List<String>, scope: Scope): Pair<Subprogram, Scope>? {
+        // package.subprogram: only what the specification announces can be called from outside
+        if (parts.size == 2 && scope.findVar(parts[0]) == null && isPackage(parts[0])) {
+            val state = packageState(parts[0]) ?: return null
+            val sub = state.scope.subs[parts[1]]
+            // a type or a variable of the package isn't a subprogram
+            if (sub == null && packageMember(parts[0], parts[1]) == "OTHER") return null
+            if (parts[1] !in state.public) {
+                if (sub != null) throw OraException(302, "component '${parts[1]}' must be declared",
+                    "${parts[1]} is private: the body of ${parts[0]} has it, but the package specification doesn't announce it.", prefix = "PLS")
+                return null
+            }
+            return sub ?: throw OraException(4067, "not executed, package body \"SQLAB.${parts[0]}\" does not exist",
+                "The package announces ${parts[1]}, but its code is missing. Write it in CREATE PACKAGE BODY ${parts[0].lowercase()} AS … END;")
+        }
         if (parts.size != 1) return null
         scope.findSub(parts[0])?.let { return it }
         return storedSub(parts[0])?.let { it to globals }
@@ -756,7 +1112,17 @@ class PlsqlRuntime(private val session: Session) {
             }
         }
         val target = findCallable(c.parts, scope)
-            ?: throw PlsqlRaise(OracleErrors.notDeclared(c.full), null, c.line)
+        if (target == null && c.parts.size >= 2) {
+            // v.EXTEND; v.DELETE(i); v.TRIM;
+            val recv = valueOf(c.parts.dropLast(1), scope)
+            if (recv is PlCollection) { collectionProcedure(recv, c.parts.last(), c.args.map { eval(it.expr, scope) }, c.line); return }
+            if (recv == null && c.parts.last() in collectionMethods) uninitialized(c.line)
+        }
+        if (target == null) {
+            // v.afficher(): a method of an object
+            methodTarget(c.parts, scope)?.let { m -> invokeMethod(m.first, m.second, m.third, c, scope); return }
+            throw PlsqlRaise(OracleErrors.notDeclared(c.full), null, c.line)
+        }
         if (target.first.isFunction) throw PlsqlRaise(OraException(221, "'${target.first.name}' is not a procedure or is undefined",
             "${target.first.name} is a function: use its result, e.g. v := ${target.first.name.lowercase()}(…);", prefix = "PLS"), null, c.line)
         invoke(target.first, target.second, c, scope)
@@ -771,11 +1137,36 @@ class PlsqlRuntime(private val session: Session) {
     }
 
     fun callFunction(c: CallExpr, scope: Scope): Any? {
+        // v(i): an element of a collection
+        val whole = valueOf(c.parts, scope)
+        if (whole is PlCollection) {
+            if (c.args.size != 1) throw PlsqlRaise(OraException(306, "wrong number or types of arguments in call to '${c.full}'", "An element is written ${c.full.lowercase()}(i), with one index.", prefix = "PLS"), null, c.line)
+            val k = keyOf(whole, eval(c.args[0].expr, scope), c.line)
+            if (!whole.items.containsKey(k)) missing(whole, k, c.line)
+            return PlValues.fromSql(whole.items[k])
+        }
+        if (whole == null && variableOf(c.parts, scope)?.let { it.second.isEmpty() && isCollectionType(it.first.type) } == true) uninitialized(c.line)
+        if (c.parts.size >= 2) {
+            // v.EXISTS(i), v.NEXT(i), v.COUNT()
+            val recv = valueOf(c.parts.dropLast(1), scope)
+            if (recv is PlCollection) return collectionFunction(recv, c.parts.last(), c.args.map { eval(it.expr, scope) }, c.line)
+            if (recv == null && c.parts.last() in collectionMethods) { if (c.parts.last() == "EXISTS") return false; uninitialized(c.line) }
+        }
         val user = findCallable(c.parts, scope)
         if (user != null) {
             if (!user.first.isFunction) throw PlsqlRaise(OraException(222, "no function with name '${user.first.name}' exists in this scope",
                 "${user.first.name} is a procedure: call it as a statement.", prefix = "PLS"), null, c.line)
             return invoke(user.first, user.second, c, scope)
+        }
+        methodTarget(c.parts, scope)?.let { m -> return invokeMethod(m.first, m.second, m.third, c, scope) }
+        // adresse_t('…', '…'): the constructor of a type made with CREATE TYPE
+        if (c.parts.size == 1) session.types.get(c.parts[0])?.let { return construct(it, c, scope) }
+        // my_list(1, 2, 3): the constructor of a collection type declared in the block or in a package
+        (typeDef(c.full, scope) as? CollectionDef)?.let { def ->
+            if (def.kind == "ASSOC") throw PlsqlRaise(OraException(222, "no function with name '${c.full}' exists in this scope",
+                "An associative array (INDEX BY) has no constructor: assign its elements one by one, v(i) := value.", prefix = "PLS"), null, c.line)
+            if (def.limit != null && c.args.size > def.limit) throw PlsqlRaise(OraException(6532, "Subscript outside of limit", "${c.full} holds at most ${def.limit} values."), null, c.line)
+            return PlCollection(null, limit = def.limit).also { col -> c.args.forEach { col.append(storable(eval(it.expr, scope))) } }
         }
         val name = c.full.uppercase()
         if (name in Builtins.sqlOnly) throw PlsqlRaise(OraException(204, "function or pseudo-column '$name' may be used inside a SQL statement only",
@@ -796,6 +1187,95 @@ class PlsqlRuntime(private val session: Session) {
         val args = c.args.map { eval(it.expr, scope) }
         return Builtins.call(name, args, this, c.line)
             ?: if (Builtins.known(name)) null else throw PlsqlRaise(OracleErrors.notDeclared(c.full), null, c.line)
+    }
+
+    // ================================================================== objects
+
+    private fun construct(type: dz.kay.sqlab.engine.ObjectTypes.UserType, c: CallExpr, scope: Scope): Any? {
+        val args = c.args.map { eval(it.expr, scope) }
+        if (type.isCollection) {
+            if (type.limit != null && args.size > type.limit) throw PlsqlRaise(OraException(6532, "Subscript outside of limit",
+                "${type.name} holds at most ${type.limit} values, and ${args.size} were given."), null, c.line)
+            return PlCollection(type.name, limit = type.limit).also { col -> args.forEach { col.append(it) } }
+        }
+        if (type.isIncomplete) throw PlsqlRaise(OracleErrors.notDeclared(type.name), null, c.line)
+        if (type.notInstantiable) throw PlsqlRaise(OraException(713, "attempting to instantiate a type that is NOT INSTANTIABLE",
+            "${type.name} only serves as a model. Build an object of one of its subtypes.", prefix = "PLS"), null, c.line)
+        if (args.size != type.attributes.size) throw PlsqlRaise(OraException(306, "wrong number or types of arguments in call to '${type.name}'",
+            "${type.name} has ${type.attributes.size} attributes (${type.attributes.joinToString { it.first.lowercase() }}): give one value for each.", prefix = "PLS"), null, c.line)
+        return PlRecord(LinkedHashMap<String, Any?>().also { m -> type.attributes.forEachIndexed { i, a -> m[a.first] = args[i] } }, null, type.name)
+    }
+
+    private fun typeBody(type: String): List<MethodDef> = bodyCache.getOrPut(type) {
+        val src = session.types.get(type)?.body ?: return@getOrPut emptyList()
+        (try { Parser(src).parseUnit() } catch (_: OraException) { null } as? CreateTypeBodyUnit)?.methods ?: emptyList()
+    }
+
+    /** The object a call like v.method(…) is made on: (its real type, the method, the object), or null when it isn't one. */
+    private fun methodTarget(parts: List<String>, scope: Scope): Triple<String, String, PlRecord?>? {
+        val types = session.types
+        if (parts.size == 1) {
+            // inside a method, another method of the same object is called by its name alone
+            val self = scope.findVar("SELF")?.value as? PlRecord ?: return null
+            val t = self.typeName ?: return null
+            return if (types.findMethod(t, parts[0]) != null) Triple(t, parts[0], self) else null
+        }
+        val method = parts.last()
+        val v = scope.findVar(parts[0])
+        if (v != null) {
+            var cur: Any? = v.value
+            for (f in parts.subList(1, parts.size - 1)) cur = PlValues.fromSql((cur as? PlRecord)?.fields?.get(f) ?: return null)
+            val rec = cur as? PlRecord
+            val t = rec?.typeName ?: v.type.name.takeIf { rec == null && parts.size == 2 && types.get(it)?.kind == "OBJECT" } ?: return null
+            return if (types.findMethod(t, method) != null) Triple(t, method, rec) else null
+        }
+        // type.method(…): a STATIC method
+        if (parts.size == 2 && types.get(parts[0])?.kind == "OBJECT" && types.findMethod(parts[0], method) != null) return Triple(parts[0], method, null)
+        return null
+    }
+
+    /** Runs a method on [self]. The code is the object's real type's, or the nearest one it inherits. */
+    private fun invokeMethod(type: String, method: String, self: PlRecord?, c: CallExpr, caller: Scope): Any? {
+        var found: Pair<MethodDef, String>? = null
+        for (t in session.types.lineage(type)) {
+            val same = typeBody(t.name).filter { it.sub.name == method }
+            val m = same.firstOrNull { it.sub.params.size == c.args.size } ?: same.firstOrNull()
+            if (m != null) { found = m to t.name; break }
+        }
+        if (found == null) {
+            if (session.types.findMethod(type, method) != null) throw PlsqlRaise(OraException(4067, "not executed, type body \"SQLAB.$type\" does not exist",
+                "The type announces the method $method, but its code is missing. Write it in CREATE TYPE BODY ${type.lowercase()} AS … END;"), null, c.line)
+            throw PlsqlRaise(OraException(302, "component '$method' must be declared", "The type $type has no method $method.", prefix = "PLS"), null, c.line)
+        }
+        val def = found.first
+        val ms = Scope(globals)
+        val before = HashMap<String, Any?>()
+        if (!def.static) {
+            if (self == null) throw PlsqlRaise(OraException(30625, "method dispatch on NULL SELF argument is disallowed",
+                "The object is NULL. Give it a value, with its constructor for example, before calling its methods."), null, c.line)
+            session.types.get(type)?.attributes?.forEach { (a, _) -> if (!self.fields.containsKey(a)) self.fields[a] = null }
+            ms.vars["SELF"] = Var("SELF", PlType.ANY, self, false)
+            // the attributes can be read and changed by their name alone
+            for ((k, x) in self.fields) { val value = PlValues.fromSql(x); before[k] = value; ms.vars[k] = Var(k, PlType.ANY, value, false) }
+        }
+        val result = invoke(def.sub, ms, CallExpr(listOf(def.sub.name), c.args, c.line), caller)
+        if (self != null && !def.static) for (k in self.fields.keys.toList()) { val x = ms.vars[k]?.value; if (x != before[k]) self.fields[k] = x }
+        return result
+    }
+
+    /** obj.method(args) found in SQL: [args] are the method's name, the object, then the call's arguments. */
+    private fun callMethodFromSql(args: List<Any?>): Any? {
+        val method = args.getOrNull(0)?.toString() ?: return null
+        val self = PlValues.fromSql(args.getOrNull(1)) as? PlRecord ?: return null
+        val type = self.typeName ?: return null
+        if (callDepth == 0) resetBudget()
+        val call = CallExpr(listOf(method), args.drop(2).map { Arg(null, Lit(PlValues.fromSql(it), 0)) }, 1)
+        val static = session.types.findMethod(type, method)?.static == true
+        return try {
+            PlValues.toSql(invokeMethod(type, method, if (static) null else self, call, Scope(globals)))
+        } catch (r: PlsqlRaise) {
+            throw OraException(r.error.code, r.error.text + "\nORA-06512: at \"SQLAB.$type\"", r.error.hint, null, r.error.prefix)
+        }
     }
 
     private fun invoke(sub: Subprogram, defScope: Scope, c: CallExpr, caller: Scope): Any? {
@@ -881,6 +1361,19 @@ class PlsqlRuntime(private val session: Session) {
         val c = scope.findCursor(s.cursor) ?: throw PlsqlRaise(OracleErrors.notDeclared(s.cursor), null, s.line)
         val st = c.state
         if (!st.open) throw PlsqlRaise(OraException(1001, "invalid cursor", "OPEN the cursor before FETCH."), null, s.line)
+        if (s.bulk) {
+            // every remaining row, or the next LIMIT rows
+            val n = s.limit?.let { PlValues.toNumber(eval(it, scope))?.toInt() }
+            if (n != null && n < 1) throw PlsqlRaise(OraException(6502, "PL/SQL: numeric or value error", "LIMIT must be at least 1."), null, s.line)
+            val to = if (n == null) st.rows.size else minOf(st.rows.size, st.index + n)
+            val batch = st.rows.subList(st.index, to)
+            st.index = to
+            st.rowcount += batch.size
+            // %NOTFOUND turns true when the batch isn't full: the usual EXIT test after a LIMIT fetch
+            st.found = if (n == null) batch.isNotEmpty() else batch.size == n
+            bulkInto(s.targets, st.columns, batch, scope, s.line)
+            return
+        }
         if (st.index >= st.rows.size) { st.found = false; return }
         val row = st.rows[st.index++]
         st.rowcount++
@@ -970,12 +1463,27 @@ class PlsqlRuntime(private val session: Session) {
                 i = j; continue
             }
             if (t.type != TokType.WORD || prev?.isOp(".") == true || prev?.isWord("AS") == true) { out += t; i++; continue }
-            // record.field
+            // v(i), v(i).field: an element of a collection, evaluated here
+            if (next?.isOp("(") == true && t.upper !in tables && scope.findVar(t.upper)?.value is PlCollection) {
+                var j = closing(toks, i + 1)
+                while (toks.getOrNull(j + 1)?.isOp(".") == true && toks.getOrNull(j + 2)?.type == TokType.WORD) j += 2
+                bind(eval(Parser.expression(toks.subList(i, minOf(j + 1, toks.size))), scope), t)
+                i = j + 1; continue
+            }
+            // record.field, object.attribute, collection.COUNT, package.variable, package.function(…)
             if (next?.isOp(".") == true && toks.getOrNull(i + 2)?.type == TokType.WORD) {
+                val chain = arrayListOf(t.upper)
+                var j = i + 1
+                while (toks.getOrNull(j)?.isOp(".") == true && toks.getOrNull(j + 1)?.type == TokType.WORD) { chain += toks[j + 1].upper; j += 2 }
+                val isCall = toks.getOrNull(j)?.isOp("(") == true
                 val v = scope.findVar(t.upper)
-                if (v != null && v.value is PlRecord && t.upper !in tables) {
-                    bind(fieldOf(v.value, listOf(toks[i + 2].upper), NameRef(listOf(t.upper, toks[i + 2].upper), false, t.line)), t)
-                    i += 3; continue
+                val mine = t.upper !in tables && ((v != null && (v.value is PlRecord || v.value is PlCollection)) || (v == null && isPackage(t.upper)))
+                if (mine && !isCall) { bind(evalName(NameRef(chain, false, t.line), scope), t); i = j; continue }
+                if (mine) {
+                    val end = closing(toks, j)
+                    val callToks = toks.subList(i, minOf(end + 1, toks.size))
+                    // with a column among its arguments it is left for the SQL engine, which calls it row by row
+                    if (callToks.none { it.type == TokType.WORD && it.upper in columns }) { bind(eval(Parser.expression(callToks), scope), t); i = end + 1; continue }
                 }
                 out += t; i++; continue
             }
@@ -999,7 +1507,7 @@ class PlsqlRuntime(private val session: Session) {
             if (t.upper !in columns && t.upper !in sqlKeywords && t.upper !in tables && next?.isOp("(") != true) {
                 val v = scope.findVar(t.upper)
                 if (v != null) {
-                    if (v.value is PlRecord) throw OraException(382, "expression is of wrong type",
+                    if ((v.value as? PlRecord)?.isObject == false) throw OraException(382, "expression is of wrong type",
                         "Use a field of ${t.upper}, like ${t.upper}.column.", prefix = "PLS")
                     bind(v.value, t); i++; continue
                 }
@@ -1015,6 +1523,18 @@ class PlsqlRuntime(private val session: Session) {
 
     private val warnedShadow = HashSet<String>()
 
+    /** The index of the ')' that closes the '(' at [open]. */
+    private fun closing(toks: List<Tok>, open: Int): Int {
+        var depth = 0
+        var j = open
+        while (j < toks.size) {
+            if (toks[j].isOp("(")) depth++
+            if (toks[j].isOp(")")) { depth--; if (depth == 0) return j }
+            j++
+        }
+        return toks.size - 1
+    }
+
     private fun strictCheck(toks: List<Tok>) {
         if (!session.strict) return
         session.checks.check(toks).firstOrNull { it.level == dz.kay.sqlab.engine.Level.ERROR && it.error != null }?.let { throw it.error!!.also { e -> e.line = null } }
@@ -1024,6 +1544,13 @@ class PlsqlRuntime(private val session: Session) {
         strictCheck(s.toks)
         val (sql, binds) = prepareSql(currentOf(s.toks, scope, s.line), scope, s.line)
         val outcome = session.executeStatement(sql, binds)
+        if (s.into != null && s.bulk) {
+            // BULK COLLECT never raises NO_DATA_FOUND: no row gives empty collections
+            val rows = outcome.rows ?: dz.kay.sqlab.engine.RowSet.EMPTY
+            bulkInto(s.into, rows.columns.map { it.uppercase() }, rows.rows, scope, s.line)
+            sqlRowcount = rows.rows.size; sqlFound = rows.rows.isNotEmpty()
+            return
+        }
         if (s.into != null) {
             val rows = outcome.rows ?: dz.kay.sqlab.engine.RowSet.EMPTY
             if (rows.rows.isEmpty()) { sqlRowcount = 0; sqlFound = false; throw PlsqlRaise(OracleErrors.noDataFound(), null, s.line) }
@@ -1080,11 +1607,17 @@ class PlsqlRuntime(private val session: Session) {
 
     /** Calls a stored function from SQL with already-evaluated arguments. */
     fun callStoredFunction(name: String, args: List<Any?>): Any? {
-        val sub = storedSub(name) ?: throw OraException(904, "\"$name\": invalid identifier")
+        if (name == "SQLAB_METHOD") return callMethodFromSql(args)
+        // regular expressions, which SQLite doesn't have
+        if (name in Builtins.regexFunctions) return try {
+            PlValues.toSql(Builtins.call(name, args.map { PlValues.fromSql(it) }, this, 1))
+        } catch (r: PlsqlRaise) { throw r.error }
+        // PKG.FUNC is a package's function
+        val sub = (if ('.' in name) findCallable(name.split('.'), globals)?.first else storedSub(name)) ?: throw OraException(904, "\"$name\": invalid identifier")
         if (!sub.isFunction) throw OraException(904, "\"$name\": invalid identifier", "$name is a procedure; only functions can be used in SQL.")
         val top = callDepth == 0
         if (top) resetBudget()
-        val call = CallExpr(listOf(name), args.map { Arg(null, Lit(PlValues.fromSql(it), 0)) }, 1)
+        val call = CallExpr(name.split('.'), args.map { Arg(null, Lit(PlValues.fromSql(it), 0)) }, 1)
         return try {
             PlValues.toSql(callFunction(call, Scope(globals)))
         } catch (r: PlsqlRaise) {

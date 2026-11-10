@@ -187,6 +187,7 @@ fun SchemaScreen(app: AppState, goToEditor: () -> Unit) {
                 val sub = when (t.kind) {
                     "OBJECT" -> tr("object") + " · " + t.attributes.joinToString { it.first.lowercase() }
                     "VARRAY" -> "VARRAY(${t.limit}) OF ${t.element}"
+                    "INCOMPLETE" -> tr("announced, not defined yet")
                     else -> "TABLE OF ${t.element}"
                 }
                 SimpleRow(Icons.Filled.Category, t.name, sub) { source = Session.ObjectInfo(t.name, "TYPE", null, "VALID", t.source) }
