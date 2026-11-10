@@ -1,11 +1,22 @@
 # Builds the desktop installers on each OS (jpackage can't cross-build):
-# macOS .dmg, Windows .msi, Linux .deb + .rpm + a portable .tar.gz. Download them from the run's Artifacts.
+# macOS .dmg, Windows .msi, Linux .deb + .rpm + a portable .tar.gz.
+# For a release (a v* tag, or a run given a release tag) they are attached to that GitHub release,
+# named like SQLab-1.5-macos.dmg; otherwise download them from the run's Artifacts.
 name: Desktop installers
 
 on:
   workflow_dispatch:
+    inputs:
+      release:
+        description: "Attach the installers to this existing release tag (e.g. v1.5); empty keeps them as artifacts"
+        required: false
+        default: ""
   push:
     tags: ["v*"]
+
+# to attach files to the release
+permissions:
+  contents: write
 
 jobs:
   package:
@@ -49,7 +60,26 @@ jobs:
           mkdir -p "$main/portable" /tmp/portable
           cp -R "$image" /tmp/portable/SQLab
           tar -C /tmp/portable -czf "$main/portable/SQLab-linux-$(uname -m).tar.gz" SQLab
+      # release files don't count toward the account's artifact storage quota
+      - name: Attach to the release
+        if: github.ref_type == 'tag' || inputs.release != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release != '' && inputs.release || github.ref_name }}
+        run: |
+          v="${TAG#v}"
+          main=composeApp/build/compose/binaries/main
+          mkdir -p /tmp/out
+          for f in "$main"/dmg/*.dmg; do [ -e "$f" ] && cp "$f" "/tmp/out/SQLab-$v-macos.dmg"; done
+          for f in "$main"/msi/*.msi; do [ -e "$f" ] && cp "$f" "/tmp/out/SQLab-$v-windows.msi"; done
+          for f in "$main"/deb/*.deb; do [ -e "$f" ] && a="${f##*_}" && cp "$f" "/tmp/out/SQLab-$v-linux-${a%.deb}.deb"; done
+          for f in "$main"/rpm/*.rpm; do [ -e "$f" ] && a="${f%.rpm}" && cp "$f" "/tmp/out/SQLab-$v-linux-${a##*.}.rpm"; done
+          for f in "$main"/portable/*.tar.gz; do [ -e "$f" ] && cp "$f" "/tmp/out/SQLab-$v-linux-$(uname -m).tar.gz"; done
+          ls -la /tmp/out
+          gh release upload "$TAG" /tmp/out/* --clobber --repo "$GITHUB_REPOSITORY"
       - uses: actions/upload-artifact@v4
+        if: github.ref_type != 'tag' && inputs.release == ''
         with:
           name: SQLab-${{ runner.os }}-${{ runner.arch }}
           path: |
