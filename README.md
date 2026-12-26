@@ -4,6 +4,21 @@ An offline Oracle SQL and PL/SQL workbench for Android and iPhone, made for BDDA
 One Kotlin codebase (Compose Multiplatform); the database is SQLite bundled in the app, with an
 Oracle compatibility layer and a PL/SQL simulator on top. See `DESIGN.md` for what it emulates.
 
+## Under the hood
+
+SQLab is not a wrapper around a database: most of it is a small language implementation.
+
+- **SQL front end:** a lexer, a script splitter, Oracle-specific checks, and a translator that
+  rewrites Oracle SQL into SQLite while keeping Oracle's behaviour (`''` is NULL, `7/2` is 3.5,
+  case-sensitive `LIKE`, old-style `(+)` outer joins, `MERGE`, sequences, `ALTER TABLE` by
+  rebuilding the table) and reports Oracle's own error codes (`ORA-00942`, `ORA-02291`…).
+- **PL/SQL simulator:** a parser that builds an AST, a compile-time checker, a tree-walking
+  interpreter with cursors, exceptions, procedures, functions and row/statement triggers,
+  and a step debugger.
+- **Editor intelligence:** autocomplete that knows the schema, live Oracle warnings, a formatter
+  and a query explainer.
+- **Tested** against real SQLite with 186 checks (see Tests below).
+
 ## What's in the app
 
 - **Editor**: tabs, syntax colors, line numbers, Run statement (▶) / Run script (⏩), live Oracle checks,
